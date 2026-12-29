@@ -94,15 +94,15 @@ const G=guide('Name a stone cairn in Icarus, and the name shows on this map. You
  {id:'name',ask:'Type a name for it.',at:'#list li:first-child input',got:'It is on your map now. The game saves the name, and friends with the mod see it too. In the game, F5 opens this map.'}]);
 const $=id=>document.getElementById(id),M=80*TILE,DEFAULT='Waystone',MAX=40;
 const land=terrain(1000,M,11,true),ctx=$('land').getContext('2d');
-const BLUE='#0084fd',GREEN='#42d363';
+const BLUE='#0084fd';
 const arrow=(c,yaw)=>`<svg class="p" viewBox="-16 -16 32 32" style="transform:rotate(${yaw}deg)"><path d="M13 0L-11-10L-5 0L-11 10Z" fill="${c}" stroke="#0b0d10" stroke-width="1.5"/></svg>`;
 const BADGE='<svg viewBox="0 0 24 24"><rect width="24" height="24" fill="#ebe1c8"/><rect x="1.5" y="1.5" width="21" height="21" fill="#1a1d21"/><path d="M4 19q1-4 8-4t8 4ZM7 14q0-4 5-4t5 4ZM9 9q0-4 3-4t3 4Z" fill="#cfd2cf"/></svg>';
-let veil,me,goal,cairns,friend,next;
+let veil,me,goal,cairns,next;
 function start(){
  veil=fog(M,320);
  const path=[[.2,.6],[.27,.7],[.36,.74],[.35,.62],[.28,.52],[.3,.42],[.38,.36],[.47,.38],[.45,.48],[.53,.47],[.6,.4],[.63,.3],[.55,.24],[.63,.3],[.68,.4],[.64,.5],[.56,.59],[.46,.6],[.48,.7],[.57,.7]].map(p=>p.map(v=>v*M));
  for(let i=1;i<path.length;i++)for(let t=0;t<=1;t+=.05)veil.walk(mix(path[i-1][0],path[i][0],t),mix(path[i-1][1],path[i][1],t));
- me={x:.57*M,y:.7*M,yaw:5};goal=null;friend={x:.4*M,y:.68*M,yaw:-60};
+ me={x:.57*M,y:.7*M,yaw:5};goal=null;
  next=1;cairns=[{x:.3*M,y:.56*M,name:'Home base'},{x:.6*M,y:.32*M,name:'Bear, do not enter'},{x:.76*M,y:.6*M,name:"Friend's iron mine",friend:true}].map(c=>({...c,id:next++}));
  list();draw()}
 const clean=s=>s.replace(/[\u0000-\u0020\u007f]+/g,' ').trim(),named=c=>{const n=clean(c.name);return n&&n!==DEFAULT};
@@ -111,7 +111,7 @@ const visible=c=>veil.at(c.x,c.y)<=.5;
 function why(c){const m=Math.round(Math.hypot(c.x-me.x,c.y-me.y)),d=m<1000?m+' m away':(m/1000).toFixed(1)+' km away';
  return (!named(c)?(clean(c.name)?'Hidden: still has the default name':'Hidden: no name'):visible(c)?'On the map':'Hidden: in the fog, until you walk there')+', '+d}
 function marks(){
- const box=$('marks');box.innerHTML=arrow(GREEN,friend.yaw).replace('style="',`style="left:${friend.x/M*100}%;top:${friend.y/M*100}%;`)+arrow(BLUE,me.yaw).replace('style="',`style="z-index:3;left:${me.x/M*100}%;top:${me.y/M*100}%;`);
+ const box=$('marks');box.innerHTML=arrow(BLUE,me.yaw).replace('style="',`style="z-index:3;left:${me.x/M*100}%;top:${me.y/M*100}%;`);
  let n=0;for(const c of cairns)if(named(c)&&visible(c)){n++;const d=document.createElement('div');d.className='c';d.style.left=c.x/M*100+'%';d.style.top=c.y/M*100+'%';d.innerHTML=BADGE;const b=document.createElement('b');b.textContent=shorten(clean(c.name));d.append(b);box.prepend(d)}
  for(const s of $('list').querySelectorAll('small')){const c=cairns.find(c=>c.id==s.dataset.id),t=why(c);if(s.textContent!==t)s.textContent=t}}
 function draw(){ctx.drawImage(land.canvas,0,0);ctx.imageSmoothingQuality='high';ctx.drawImage(veil.canvas(),0,0,1000,1000);marks()}
