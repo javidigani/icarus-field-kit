@@ -12,6 +12,8 @@ jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 30
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "off" # a smaller program isn't worth the wait here
     defaults:
       run:
         shell: bash
