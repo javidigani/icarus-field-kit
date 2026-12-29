@@ -1,43 +1,79 @@
-// Drives the real window code against the real manager-core, in a test kit.
+// Drives the window in a test kit, for real installs, updates and going back.
+//
 // node tests/window.js <test kit> <folder for screenshots>
+//     the window code in Chromium against the real manager-core
+// node tests/window.js <test kit> <folder for screenshots> --app <app.exe> <version it updates itself to>
+//     the real app, on Windows
 const { chromium } = require("playwright");
 const { spawn } = require("child_process");
 const { createInterface } = require("readline");
 const fs = require("fs"), path = require("path"), assert = require("assert");
 const [kit, shots] = process.argv.slice(2).map(p => path.resolve(p));
+const app = process.argv[4] === "--app" && path.resolve(process.argv[5]), newer = process.argv[6];
 const mods = path.join(kit, "Icarus/Icarus/Binaries/Win64/ue4ss/Mods");
+const problems = [], outside = [];
 
-(async () => {
+function watch(page) {
+  page.on("pageerror", e => problems.push(String(e)));
+  page.on("console", m => m.type() === "error" && problems.push(m.text()));
+}
+
+async function openApp() {
+  const port = 9333;
+  spawn(app, ["--test", kit], { stdio: "ignore", detached: true,
+    env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` } });
+  // It updates itself and starts again, so keep looking until the newer version answers.
+  for (const end = Date.now() + 60000; Date.now() < end; await new Promise(r => setTimeout(r, 500))) {
+    try {
+      const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 5000 });
+      const page = browser.contexts()[0].pages()[0];
+      if ((await page.locator("#version").innerText({ timeout: 2000 })) === "Version " + newer) { watch(page); return { browser, page }; }
+      await browser.close();
+    } catch { /* not open yet, or just closing */ }
+  }
+  throw new Error("the updated app did not open");
+}
+
+async function openInChromium() {
   const bridge = spawn(path.join(__dirname, "../target/debug/examples/bridge"), [kit], { stdio: ["pipe", "pipe", "inherit"] });
   const waiting = [];
   createInterface({ input: bridge.stdout }).on("line", line => waiting.shift()(JSON.parse(line)));
   const browser = await chromium.launch();
   // At a device scale of 2, Playwright lays out frames from another address at half their size.
   const page = await browser.newPage({ viewport: { width: 1080, height: 760 } });
-  const problems = [];
-  page.on("pageerror", e => problems.push(String(e)));
-  page.on("console", m => m.type() === "error" && problems.push(m.text()));
+  watch(page);
   await page.exposeFunction("bridge", ask => new Promise(done => { waiting.push(done); bridge.stdin.write(JSON.stringify(ask) + "\n"); }));
   await page.addInitScript(() => {
-    window.__TAURI__ = { core: { invoke: async (_, ask) => { const a = await window.bridge(ask); if (a.err) throw a.err; return a.ok; } } };
+    window.__TAURI__ = { core: { invoke: async (_, ask) => {
+      if (ask.name === "update_self") ask = { name: "view", args: {} }; // the app does this one itself
+      const a = await window.bridge(ask); if (a.err) throw a.err; return a.ok;
+    } } };
   });
-  const shot = name => page.screenshot({ path: path.join(shots, name + ".png") });
-  const mod = name => page.locator(".mod", { has: page.getByRole("heading", { name }) });
-  const button = (where, name) => where.getByRole("button", { name, exact: true });
-  const dialog = page.locator("dialog");
-  const idle = () => page.waitForFunction(() => !document.querySelector("#check").disabled);
-
   // Stands in for the app's own sim: address, with the same rules.
   const csp = fs.readFileSync(path.join(__dirname, "../app/simulation-csp.txt"), "utf8").trim();
-  const outside = [];
   await page.route(/^(?!file:|data:|blob:)/, route => {
     const url = new URL(route.request().url());
     const file = path.join(__dirname, "../sims", path.basename(url.pathname) + ".html");
     if (url.hostname !== "sim.localhost" || !fs.existsSync(file)) { outside.push(url.href); return route.abort(); }
     return route.fulfill({ body: fs.readFileSync(file), contentType: "text/html; charset=utf-8", headers: { "Content-Security-Policy": csp } });
   });
-
   await page.goto("file://" + path.join(__dirname, "../ui/index.html"));
+  return { browser, page, stop: () => bridge.stdin.end() };
+}
+
+(async () => {
+  const { browser, page, stop } = await (app ? openApp() : openInChromium());
+  const shot = name => page.screenshot({ path: path.join(shots, name + ".png") });
+  const mod = name => page.locator(".mod", { has: page.getByRole("heading", { name }) });
+  const button = (where, name) => where.getByRole("button", { name, exact: true });
+  const dialog = page.locator("dialog");
+  const idle = () => page.waitForFunction(() => view.icarus && !busy);
+
+  if (app) await page.getByText(`The manager updated itself to ${newer}.`).waitFor();
+  await page.getByText("Is this your Icarus?").waitFor(); await page.waitForTimeout(300);
+  await shot("0-confirm-folder");
+  assert(await page.getByText(path.join(kit, "Icarus"), { exact: true }).isVisible());
+  await button(page, "Yes, use this folder").click();
   await page.getByText("Checked ").waitFor(); await idle();
   await shot("1-first-open");
 
@@ -99,5 +135,6 @@ const mods = path.join(kit, "Icarus/Icarus/Binaries/Win64/ue4ss/Mods");
   assert.deepEqual(outside, [], "a simulation asked for something outside its file");
   assert.deepEqual(problems, []);
   console.log("window test passed");
-  await browser.close(); bridge.stdin.end();
+  await browser.close(); stop?.();
+  process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

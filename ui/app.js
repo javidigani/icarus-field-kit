@@ -18,7 +18,9 @@ async function run(name, args = {}, doing = "Working…") {
   busy = doing; message = null; draw();
   let ok = true;
   try {
-    view = await window.__TAURI__.core.invoke("call", { name, args });
+    const answer = await window.__TAURI__.core.invoke("call", { name, args });
+    if (answer.restarting) { busy = "Updated. The manager is starting again…"; draw(); return false; }
+    view = answer;
     if (view.problems.length) message = { bad: true, text: view.problems.join(" "), startAnyway: name === "play" };
     else if (view.note) message = { text: view.note };
   } catch (error) { ok = false; message = { bad: true, text: String(error) }; }
@@ -35,23 +37,24 @@ function draw() {
     message.startAnyway && el("button", { onclick: () => run("start") }, "Start anyway"),
     el("button", { onclick: () => { message = null; draw(); } }, "OK")));
   if (view?.test) lines.push(el("div", { className: "message" }, el("p", {}, "Test copy: nothing here touches your real game.")));
-  if (view && !view.icarus) lines.push(el("div", { className: "message bad" }, el("p", {}, "Icarus was not found through Steam."),
-    el("button", { className: "go", disabled: !!busy, onclick: () => run("choose") }, "Choose its folder")));
-  else if (view && !view.ue4ss) lines.push(el("div", { className: "message" },
+  if (view?.icarus && !view.ue4ss) lines.push(el("div", { className: "message" },
     el("p", {}, `The mods need UE4SS ${view.ue4ss_version}, a free mod loader. It adds files next to the game and changes none.`),
     el("button", { className: "go", disabled: !!busy || view.running, onclick: () => run("install_ue4ss", {}, "Installing UE4SS…") }, "Install UE4SS")));
   if (view?.running) lines.push(el("div", { className: "message" }, el("p", {}, "Icarus is running. Close it to change mods."),
     el("button", { disabled: !!busy, onclick: () => run("view") }, "Look again")));
   $("messages").replaceChildren(...lines);
   if (!view) return;
-  $("where").textContent = view.icarus ?? "";
+  document.body.classList.toggle("setup", !view.icarus);
+  $("version").textContent = "Version " + view.own_version;
+  $("where").textContent = $("where").title = view.icarus ?? "";
+  $("folder").disabled = !!busy;
   $("play").disabled = !!busy || !view.icarus || view.running;
   $("check").disabled = !!busy;
   $("auto-all").checked = view.auto;
   $("auto-all").disabled = !!busy;
   $("checked").textContent = view.checked_at ? "Checked " + day(view.checked_at) : "Not checked yet";
   const focus = document.activeElement?.id;
-  $("mods").replaceChildren(...view.mods.map(row));
+  $("mods").replaceChildren(...(view.icarus ? view.groups.map(group) : [setup()]));
   if (focus) $(focus)?.focus();
   if ($("sim").open) simBar();
 }
@@ -60,6 +63,29 @@ function draw() {
 const offer = m => m.state === "none" ? m.newest && "Install" : m.update && "Update";
 const isLocked = () => !!busy || view.running || !view.ue4ss;
 const act = m => offer(m) === "Update" ? update(m) : run("install", { folder: m.folder }, `Installing ${m.name}…`);
+
+// The first time: is this the right Icarus?
+function setup() {
+  const found = view.found, choose = text => el("button", { disabled: !!busy, onclick: chooseFolder }, text);
+  return el("section", { id: "setup" },
+    el("h2", {}, found.length > 1 ? "Which of these is your Icarus?" : found.length ? "Is this your Icarus?" : "Where is Icarus installed?"),
+    ...found.map(path => el("div", { className: "place" }, el("code", {}, path),
+      el("button", { className: "go", disabled: !!busy, onclick: () => use("confirm", { path }) }, "Yes, use this folder"))),
+    el("p", {}, found.length ? "If it isn't, choose the folder yourself." : "The search didn't find it. Choose the folder yourself."),
+    el("small", {}, "In Steam: right-click Icarus, then Manage, then Browse local files. That is the folder to choose."),
+    choose("Choose a folder"));
+}
+
+async function use(name, args) {
+  if (await run(name, args) && view.icarus && !message) run("check", { force: false }, "Checking for updates…");
+}
+const chooseFolder = () => use("choose");
+
+function group(g) {
+  return el("section", { className: "group" },
+    el("header", {}, el("h2", {}, g.name), el("p", {}, g.together)),
+    ...g.folders.map(folder => row(view.mods.find(m => m.folder === folder))));
+}
 
 function row(m) {
   const locked = isLocked();
@@ -71,12 +97,12 @@ function row(m) {
   else if (m.newest) { state = "Up to date"; look = "fine"; }
   else state = "No release yet";
   const install = offer(m);
-  return el("section", { className: `mod ${m.state} ${m.on ? "" : "off"}` },
+  return el("div", { className: `mod ${m.state} ${m.on ? "" : "off"}` },
     el("label", { className: "switch", title: m.on ? "On" : "Off" },
       el("input", { type: "checkbox", id: "on-" + m.folder, checked: m.on, disabled: locked || m.state === "none", ariaLabel: m.name + " on",
         onchange: e => run("set_on", { folder: m.folder, on: e.target.checked }) }), el("span")),
     el("div", {},
-      el("h2", {}, m.name, m.key && el("span", { className: "tag" }, m.key), m.server && el("span", { className: "tag" }, "also on the server")),
+      el("h3", {}, m.name, m.key && el("span", { className: "tag" }, m.key), m.server && el("span", { className: "tag" }, "also on the server")),
       el("p", { className: "about" }, m.about)),
     el("div", {},
       el("div", { className: "version" }, m.version ?? (m.state === "hand" ? "By hand" : "–")),
@@ -189,7 +215,16 @@ function remove(m) {
       el("button", { className: "go", onclick: () => { close(); run("remove", { folder: m.folder }, `Removing ${m.name}…`); } }, "Remove")));
 }
 
+$("folder").onclick = chooseFolder;
 $("play").onclick = () => run("play", {}, "Updating mods and starting Icarus…");
 $("check").onclick = () => run("check", { force: true }, "Checking for updates…");
 $("auto-all").onchange = e => run("set_auto_all", { auto: e.target.checked });
-run("view").then(() => run("check", { force: false }, "Checking for updates…"));
+
+(async () => {
+  await run("view", {}, "Looking for Icarus…");
+  await run("update_self", {}, "Checking for a newer version of the manager…");
+  if (!view?.icarus) return;
+  const said = message; // that the manager updated itself, or why it could not
+  await run("check", { force: false }, "Checking for updates…");
+  if (said && !message) { message = said; draw(); }
+})();

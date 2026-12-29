@@ -247,7 +247,7 @@ fn player_files(dir: &Path) -> Result<Vec<String>> {
         .collect())
 }
 
-fn unpack_with(zip: &[u8], mut target: impl FnMut(&Path) -> Result<Option<PathBuf>>) -> Result<()> {
+pub(crate) fn unpack_with(zip: &[u8], mut target: impl FnMut(&Path) -> Result<Option<PathBuf>>) -> Result<()> {
     let bad = "The zip can't be read";
     let mut archive = zip::ZipArchive::new(io::Cursor::new(zip)).map_err(why(bad))?;
     let mut left = MAX_UNPACKED;

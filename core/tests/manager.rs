@@ -237,3 +237,72 @@ fn downloads_and_installs_the_real_ue4ss() {
     assert!(win64.join("dwmapi.dll").is_file() && win64.join("ue4ss/UE4SS.dll").is_file());
     assert!(m.view().ue4ss && m.install_ue4ss().is_err());
 }
+
+#[test]
+fn asks_to_confirm_the_folder_it_found() {
+    let w = World::new();
+    let start = || Manager::new(&w.root.join("home"), Source::Folder(w.root.join("releases"))).with_running(|| Ok(false));
+    let mut m = start();
+    let v = m.view();
+    assert_eq!((v.icarus, v.found), (None, vec![w.root.join("Icarus")]));
+    assert!(m.install(BOX, None).unwrap_err().contains("Confirm"));
+    // A test copy never works on another folder, such as the real game.
+    let other = World::new();
+    assert!(m.choose(&other.root.join("Icarus")).is_err());
+    m.choose(&w.root.join("Icarus/Icarus")).unwrap();
+    let v = start().view();
+    assert_eq!((v.icarus, v.found.len()), (Some(w.root.join("Icarus")), 0));
+    // Moved away since: it asks again.
+    fs::rename(w.root.join("Icarus"), w.root.join("Moved")).unwrap();
+    let v = start().view();
+    assert_eq!((v.icarus, v.found.len()), (None, 0));
+}
+
+#[test]
+fn searches_the_usual_folders() {
+    let w = World::new();
+    let game = w.root.join("SteamLibrary/steamapps/common/Icarus");
+    fs::create_dir_all(game.parent().unwrap()).unwrap();
+    fs::rename(w.root.join("Icarus"), &game).unwrap();
+    assert_eq!(game::in_usual_folders([w.root.join("nothing"), w.root.clone()].into_iter()), [game]);
+}
+
+#[test]
+fn every_mod_is_in_one_group() {
+    use manager_core::catalog::{GROUPS, MODS};
+    let grouped: Vec<_> = GROUPS.iter().flat_map(|g| g.folders).copied().collect();
+    assert_eq!(grouped, MODS.iter().map(|m| m.folder).collect::<Vec<_>>());
+}
+
+fn own_release(w: &World, version: &str, bytes: Vec<u8>) {
+    let sha: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+    fs::write(w.root.join("releases/own.zip"), bytes).unwrap();
+    fs::write(w.root.join("releases/icarus-vanilla-plus-mod-manager.json"), format!(
+        r#"[{{"tag_name":"{version}","assets":[{{"name":"IcarusVanillaPlus-{version}.zip","browser_download_url":"own.zip","digest":"sha256:{sha}"}}]}}]"#)).unwrap();
+}
+
+#[test]
+fn updates_itself() {
+    let w = World::new();
+    let dir = w.root.join("app");
+    fs::create_dir_all(&dir).unwrap();
+    let (exe, dll) = (dir.join("Renamed by the player.exe"), dir.join("WebView2Loader.dll"));
+    fs::write(&exe, "old").unwrap();
+    fs::write(&dll, "old dll").unwrap();
+    let m = w.manager();
+    assert_eq!(m.update_self(&exe), Ok(None), "no release");
+    own_release(&w, "v0.0.1", zip(&[("App.exe", "older")]));
+    assert_eq!(m.update_self(&exe), Ok(None), "never goes to an older version by itself");
+    for bad in [zip(&[("readme.txt", "x")]), zip(&[("a.exe", "1"), ("b.exe", "2")]), b"no zip".to_vec()] {
+        own_release(&w, "v99.0.0", bad);
+        assert!(m.update_self(&exe).is_err());
+        assert_eq!(fs::read_to_string(&exe).unwrap(), "old");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2, "nothing left over");
+    }
+    own_release(&w, "v99.0.0", zip(&[("App.exe", "new"), ("WebView2Loader.dll", "new dll"), ("LICENSE", "x")]));
+    assert_eq!(m.update_self(&exe), Ok(Some("99.0.0".into())));
+    assert_eq!(fs::read_to_string(&exe).unwrap(), "new");
+    assert_eq!(fs::read_to_string(&dll).unwrap(), "new dll");
+    assert!(manager_core::own::clean_up(&exe));
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+}

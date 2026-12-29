@@ -29,6 +29,7 @@ impl Manager {
             "set_on" => self.set_on(folder, args["on"].as_bool().ok_or("On or off?")?)?,
             "set_auto" => self.set_auto(folder, args["auto"].as_bool())?,
             "set_auto_all" => self.set_auto_all(args["auto"].as_bool().ok_or("On or off?")?)?,
+            "confirm" => self.choose(std::path::Path::new(args["path"].as_str().unwrap_or("")))?,
             "install_ue4ss" => self.install_ue4ss()?,
             _ => return Err(format!("Unknown command {name}")),
         }

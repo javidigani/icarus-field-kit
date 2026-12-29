@@ -1,25 +1,50 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! The window. All work happens in manager-core.
-use manager_core::{manager::Manager, releases::Source};
-use serde_json::Value;
-use std::{path::PathBuf, sync::{Arc, Mutex}};
+use manager_core::{manager::Manager, own, releases::Source};
+use serde_json::{json, Value};
+use std::{ffi::OsString, path::PathBuf, sync::{Arc, Mutex}, time::Duration};
 use tauri::Manager as _;
 
-type Shared = Arc<Mutex<Manager>>;
+/// Given to the program that starts after an update, so that a wrong release can't restart it forever.
+const UPDATED: &str = "--updated";
+
+struct Shared { manager: Arc<Mutex<Manager>>, updated: bool }
 
 /// Runs one of manager-core's commands away from the window's thread, so the window stays alive.
 #[tauri::command]
-async fn call(state: tauri::State<'_, Shared>, name: String, args: Value) -> Result<Value, String> {
-    let manager = state.inner().clone();
+async fn call(app: tauri::AppHandle, state: tauri::State<'_, Shared>, name: String, args: Value) -> Result<Value, String> {
+    let (manager, updated) = (state.manager.clone(), state.updated);
     tauri::async_runtime::spawn_blocking(move || {
-        if name == "choose" {
-            let picked = rfd::FileDialog::new().set_title("Choose the Icarus folder").pick_folder();
-            let mut manager = manager.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(folder) = picked { manager.choose(&folder)?; }
-            return manager.call("view", &Value::Null);
+        let lock = || manager.lock().unwrap_or_else(|e| e.into_inner());
+        match name.as_str() {
+            "choose" => {
+                let picked = rfd::FileDialog::new().set_title("Choose the Icarus folder").pick_folder();
+                let mut manager = lock();
+                if let Some(folder) = picked { manager.choose(&folder)?; }
+                manager.call("view", &Value::Null)
+            }
+            "update_self" => {
+                let mut manager = lock();
+                let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+                if !updated && manager.update_self(&exe)?.is_some() {
+                    restart(&app, exe)?;
+                    return Ok(json!({ "restarting": true }));
+                }
+                let mut view = manager.call("view", &Value::Null)?;
+                if updated { view["note"] = json!(format!("The manager updated itself to {}.", env!("CARGO_PKG_VERSION"))); }
+                Ok(view)
+            }
+            _ => lock().call(&name, &args),
         }
-        manager.lock().unwrap_or_else(|e| e.into_inner()).call(&name, &args)
     }).await.map_err(|e| e.to_string())?
+}
+
+fn restart(app: &tauri::AppHandle, exe: PathBuf) -> Result<(), String> {
+    tauri_plugin_single_instance::destroy(app); // or the new program would hand over to this one
+    std::process::Command::new(exe).args(std::env::args_os().skip(1)).arg(UPDATED).spawn()
+        .map_err(|e| format!("The manager updated itself. Close it and open it again to use the new version. ({e})"))?;
+    app.exit(0);
+    Ok(())
 }
 
 /// A mod's simulation, by folder name. It gets its own address and rules, so it can run its own
@@ -34,9 +59,21 @@ fn simulation(path: &str) -> tauri::http::Response<&'static [u8]> {
         .unwrap()
 }
 
+/// Waits a little for the program from before the update to close, then removes its files.
+fn clean_up() {
+    std::thread::spawn(|| {
+        let Ok(exe) = std::env::current_exe() else { return };
+        for _ in 0..20 {
+            if own::clean_up(&exe) { return; }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    });
+}
+
 fn main() {
-    let mut args = std::env::args_os().skip(1);
-    let test = args.next().filter(|a| a == "--test").and_then(|_| args.next()).map(PathBuf::from);
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let updated = args.iter().any(|a| a == UPDATED);
+    let test = args.iter().position(|a| a == "--test").and_then(|i| args.get(i + 1)).map(PathBuf::from);
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(window) = app.get_webview_window("main") { let _ = window.set_focus(); }
@@ -44,14 +81,11 @@ fn main() {
         .register_uri_scheme_protocol("sim", |_, request| simulation(request.uri().path()))
         .setup(move |app| {
             let manager = match test {
-                Some(dir) => {
-                    let mut m = Manager::new(&dir.join("manager-settings"), Source::Folder(dir.join("releases")));
-                    m.choose(&dir.join("Icarus"))?;
-                    m
-                }
+                Some(dir) => Manager::new(&dir.join("manager-settings"), Source::Folder(dir.join("releases"))),
                 None => Manager::new(&app.path().app_local_data_dir()?, Source::GitHub),
             };
-            app.manage(Arc::new(Mutex::new(manager)));
+            app.manage(Shared { manager: Arc::new(Mutex::new(manager)), updated });
+            clean_up();
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![call])

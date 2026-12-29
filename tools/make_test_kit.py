@@ -1,9 +1,10 @@
 """Builds a folder to try the manager in: a pretend Icarus folder and pretend releases.
 
-python3 tools/make_test_kit.py <folder with the mod repos> <UE4SS_v4.0.0.zip> <output folder>
+python3 tools/make_test_kit.py <folder with the mod repos> <UE4SS_v4.0.0.zip> <output folder> [<newer app.exe> <its version>]
 
 Release 0.1.0 is each repo's main branch and 0.2.0 its keep-data-on-update branch, or main again
-where that branch doesn't exist, so the zips hold the real mods. The version numbers are made up and nothing is published.
+where that branch doesn't exist, so the zips hold the real mods.
+With a newer app, the kit also has a pretend release of the manager, to try how it updates itself. The version numbers are made up and nothing is published.
 """
 import hashlib, io, json, pathlib, shutil, subprocess, sys, zipfile
 
@@ -42,6 +43,15 @@ def main():
                            "assets": [{"name": file, "browser_download_url": file,
                                        "digest": "sha256:" + hashlib.sha256(data).hexdigest()}]})
         (releases / f"icarus-{name}.json").write_text(json.dumps(listed, indent=1))
+    if len(sys.argv) > 5:
+        app, version = pathlib.Path(sys.argv[4]), sys.argv[5]
+        file = releases / f"IcarusVanillaPlus-v{version}.zip"
+        with zipfile.ZipFile(file, "w", zipfile.ZIP_DEFLATED) as z:
+            for part in [app, *app.parent.glob("WebView2Loader.dll")]:
+                z.write(part, part.name)
+        (releases / "icarus-vanilla-plus-mod-manager.json").write_text(json.dumps([{
+            "tag_name": f"v{version}", "assets": [{"name": file.name, "browser_download_url": file.name,
+                                                    "digest": "sha256:" + hashlib.sha256(file.read_bytes()).hexdigest()}]}]))
     # UE4SS, and one mod installed by hand with labels in its own folder, as on a PC that had it before.
     with zipfile.ZipFile(ue4ss) as z:
         z.extractall(win64)
