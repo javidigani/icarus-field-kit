@@ -175,9 +175,8 @@ fn refuses_bad_zips_and_a_running_game() {
     }
     for running in [(|| Ok(true)) as fn() -> manager_core::Result<bool>, || Err("unknown".into())] {
         let mut m = w.manager().with_running(running);
-        assert!(m.set_on(BOX, false).is_err() && m.install(BOX, Some("0.1.0")).is_err());
+        assert!(m.install(BOX, Some("0.1.0")).is_err());
     }
-    assert!(the_box(&m).on);
 }
 
 #[test]
@@ -442,4 +441,56 @@ fn says_whether_the_manager_is_the_newest() {
     fs::write(w.root.join("releases/icarus-vanilla-plus-mod-manager.json"), "no answer").unwrap();
     assert!(m.check().is_err());
     assert_eq!(own(&m), (None, false));
+}
+
+#[test]
+fn turns_mods_on_and_off_while_the_game_runs() {
+    let mut w = World::new();
+    w.release("v0.1.0");
+    let mut m = w.manager().with_running(|| Ok(true));
+    m.set_on(BOX, true).unwrap(); // installs it
+    assert!(the_box(&m).on && the_box(&m).version.as_deref() == Some("0.1.0"));
+    m.set_on(BOX, false).unwrap();
+    assert!(!the_box(&m).on);
+    w.release("v0.2.0");
+    m.check().unwrap();
+    m.set_on(BOX, true).unwrap();
+    assert_eq!(the_box(&m).version.as_deref(), Some("0.1.0"), "turning it on is no update");
+    assert!(m.install(BOX, None).is_err());
+}
+
+#[test]
+fn welcomes_new_players_and_shows_news_after_an_update() {
+    let w = World::new();
+    let open = || {
+        let m = Manager::new(&w.root.join("home"), Source::Folder(w.root.join("releases"))).with_running(|| Ok(false));
+        let v = m.view();
+        (m, v.welcome, v.news.is_some())
+    };
+    let settings = |json: serde_json::Value| fs::write(w.root.join("home/settings.json"), json.to_string()).unwrap();
+    assert!(matches!(open(), (_, true, false)));
+    let mut m = open().0;
+    m.seen().unwrap();
+    assert!(!m.view().welcome && m.view().news.is_none());
+    assert!(matches!(open(), (_, false, false)), "only once");
+    // Someone new who confirms the folder gets no release notes, then or the next time.
+    fs::remove_dir_all(w.root.join("home")).unwrap();
+    let (mut m, ..) = open();
+    m.choose(&w.root.join("Icarus")).unwrap();
+    assert!(m.view().news.is_none());
+    assert!(matches!(open(), (_, false, false)));
+    // Updated from the version before, and from one that didn't keep what was seen.
+    settings(serde_json::json!({ "seen": "0.9.0" }));
+    assert!(matches!(open(), (_, false, true)));
+    settings(serde_json::json!({ "confirmed": w.root.join("Icarus") }));
+    assert!(matches!(open(), (_, false, true)));
+    settings(serde_json::json!({ "seen": "99.0.0" }));
+    assert!(matches!(open(), (_, false, false)), "not after going back");
+}
+
+#[test]
+fn the_release_notes_are_for_this_version_and_short() {
+    let notes = include_str!("../../RELEASE_NOTES.md");
+    assert_eq!(notes.lines().next().unwrap().trim(), format!("# {}", env!("CARGO_PKG_VERSION")));
+    assert!(notes.len() < 400, "players read these in a pop-up");
 }

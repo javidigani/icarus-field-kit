@@ -44,7 +44,7 @@ function draw() {
   if (view?.icarus && !view.ue4ss) lines.push(el("div", { className: "message" },
     el("p", {}, `The mods need UE4SS ${view.ue4ss_version}, a free mod loader. It adds files next to the game and changes none.`),
     el("button", { className: "go", disabled: !!busy || view.running, onclick: () => run("install_ue4ss", {}, "Installing UE4SS…") }, "Install UE4SS")));
-  if (view?.running) lines.push(el("div", { className: "message" }, el("p", {}, view.mods.some(m => m.due) ? "Icarus is running. Close it to let the updates start." : "Icarus is running. Close it to change mods."),
+  if (view?.running) lines.push(el("div", { className: "message" }, el("p", {}, view.mods.some(m => m.due) ? "Icarus is running. Restart it after turning mods on or off. Close it to let the updates start." : "Icarus is running. Restart it after turning mods on or off. Close it to change versions."),
     el("button", { disabled: !!busy, onclick: () => run("look_again", {}, "Looking for updates to install…") }, "Look again")));
   $("messages").replaceChildren(...lines);
   if (!view) return;
@@ -68,7 +68,7 @@ function draw() {
 
 const isLocked = () => !!busy || view.running || !view.ue4ss;
 // A mod is only ever turned on or off. The first time on also installs it.
-const canSwitch = m => !isLocked() && (m.state !== "none" || !!m.newest);
+const canSwitch = m => !busy && view.ue4ss && (m.state !== "none" || !!m.newest);
 const turn = (m, on) => run("set_on", { folder: m.folder, on }, m.state === "none" ? `Installing ${m.name}…` : `Turning ${m.name} ${on ? "on" : "off"}…`);
 
 // The first time: is this the right Icarus?
@@ -141,7 +141,7 @@ function simBar() {
   const step = by => tryOut(view.mods[(at + by + count) % count].folder);
   const problem = message?.bad ? message.text : "";
   const state = problem || busy || (m.state === "none" && !m.newest ? "No release yet"
-    : view.running ? "Close Icarus to change mods" : !view.ue4ss ? "Install UE4SS first" : m.on ? "On" : "Off");
+    : !view.ue4ss ? "Install UE4SS first" : (m.on ? "On" : "Off") + (view.running ? ". Restart Icarus after a change" : ""));
   $("sim").querySelector(".bar").replaceChildren(
     el("h2", {}, m.name),
     el("span", { className: "state" }, state),
@@ -215,6 +215,32 @@ function back(m, b) {
     el("div", { className: "foot" }, el("button", { onclick: () => more(m.folder) }, "Not now")));
 }
 
+// Shows something once. Closing it in any way counts as read.
+function once(...content) {
+  show(...content);
+  $("dialog").addEventListener("close", () => window.__TAURI__.core.invoke("call", { name: "seen", args: {} }).catch(() => {}), { once: true });
+}
+
+// After an update of the manager.
+function news(notes) {
+  once(el("h2", {}, "What's new in " + view.own_version), markdown(notes),
+    el("div", { className: "foot" }, el("span"), el("button", { className: "main", autofocus: true, onclick: close }, "Got it")));
+}
+
+// The first time the manager opens.
+function welcome() {
+  const point = (name, text) => el("li", {}, el("strong", {}, name + ": "), text);
+  once(el("h2", {}, "Welcome to Icarus Vanilla+"),
+    el("div", { className: "welcome" },
+      el("p", { className: "lead" }, "For players who love Icarus but can't play it every day."),
+      el("p", {}, "These mods don't play the game for you. They get you back into it faster: find your way, pick up where you left off, and find your things."),
+      el("ul", {}, point("Small", "each mod does one job and stays out of your way."),
+        point("Still Icarus", "no free items, no shortcuts past the challenge."),
+        point("Your choice", "turn any mod on or off, just restart Icarus after making changes.")),
+      el("small", {}, "All Vanilla+ mods are designed to work together. You can use mods from other places alongside them at your own risk. We don't test or support those, since many include game-breaking experiences that don't fit Vanilla+."),
+      el("button", { className: "main", autofocus: true, onclick: close }, "Choose my mods")));
+}
+
 $("folder").onclick = chooseFolder;
 $("play").onclick = () => run("play", {}, "Updating mods and starting Icarus…");
 $("check").onclick = () => run("check", {}, "Checking for updates…");
@@ -223,6 +249,8 @@ $("auto-all").onchange = e => run("set_auto_all", { auto: e.target.checked }, e.
 (async () => {
   await run("view", {}, "Looking for Icarus…");
   await run("update_self", {}, "Checking for a newer version of the manager…");
+  if (view?.welcome) welcome();
+  else if (view?.news) news(view.news);
   if (!view?.icarus) return;
   const said = message; // that the manager updated itself, or why it could not
   await run("check", {}, "Checking for updates…");

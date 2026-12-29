@@ -74,6 +74,10 @@ async function openInChromium() {
   const idle = () => page.waitForFunction(() => view.icarus && !busy);
 
   if (app) await page.getByText(`The manager updated itself to ${newer}.`).waitFor();
+  await page.getByText("Welcome to Icarus Vanilla+").waitFor(); await page.waitForTimeout(300);
+  await shot("0-welcome");
+  await button(dialog, "Choose my mods").click(); await dialog.first().waitFor({ state: "hidden" });
+  assert.equal(await page.getByText("What's new in").count(), 0, "no release notes for someone new");
   await page.getByText("Is this your Icarus?").waitFor(); await page.waitForTimeout(300);
   await shot("0-confirm-folder");
   assert(await page.getByText(path.join(kit, "Icarus"), { exact: true }).isVisible());
@@ -155,11 +159,21 @@ async function openInChromium() {
   assert.match(await mod("Box Sorting").innerText(), /By hand[\s\S]*Staying here/, "their own copy stays after going back to it");
   assert(fs.existsSync(path.join(mods, "IcarusDumpBox")) && !fs.existsSync(path.join(mods, "IcarusVanillaPlus_BoxSorting")));
 
+  // While Icarus runs, mods can be turned on and off, but not updated.
+  await page.evaluate(() => { view.running = true; draw(); });
+  assert(await mod("Icon Bar").locator("input").isEnabled() && await button(mod("Box Sorting"), "Update").isDisabled());
+  await shot("8-while-running");
   await mod("Icon Bar").locator(".switch").click(); await idle();
   assert(fs.existsSync(path.join(mods, "IcarusVanillaPlus_ModBar/enabled.txt")));
   await mod("Icon Bar").scrollIntoViewIfNeeded();
   assert.equal(await page.evaluate(() => { scrollTo(0, 9999); return scrollY; }), 0, "only the list scrolls, not the window");
   await shot("7-icon-bar");
+
+  const latest = fs.readFileSync(path.join(__dirname, "../RELEASE_NOTES.md"), "utf8").replace(/^.*\n/, "");
+  await page.evaluate(text => news(text), latest);
+  assert.equal(await dialog.locator(".markdown li").count(), latest.match(/^- /gm).length);
+  await shot("9-news");
+  await button(dialog, "Got it").click();
 
   await page.setViewportSize({ width: 760, height: 520 });
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scrolling");
