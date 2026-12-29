@@ -1,0 +1,124 @@
+//! Reading releases and downloading their zips, from GitHub or from a test folder.
+use crate::{catalog::OWNER, why, Result};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{io::Read, path::PathBuf, time::Duration};
+
+const MAX_ZIP: u64 = 200 * 1024 * 1024;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Release {
+    pub version: String,
+    pub date: String,
+    pub notes: String,
+    pub prerelease: bool,
+    pub url: String,
+    pub sha256: String,
+}
+
+#[derive(Clone, Debug)]
+pub enum Source {
+    GitHub,
+    /// releases/<repo>.json in GitHub's own format, with the zips beside it.
+    Folder(PathBuf),
+}
+
+#[derive(Deserialize)]
+struct RawRelease {
+    tag_name: String,
+    #[serde(default)] draft: bool,
+    #[serde(default)] prerelease: bool,
+    #[serde(default)] published_at: Option<String>,
+    #[serde(default)] body: Option<String>,
+    #[serde(default)] assets: Vec<RawAsset>,
+}
+
+#[derive(Deserialize)]
+struct RawAsset {
+    name: String,
+    browser_download_url: String,
+    #[serde(default)] digest: Option<String>,
+}
+
+pub fn version(text: &str) -> Option<semver::Version> {
+    semver::Version::parse(text.trim_start_matches(['v', 'V'])).ok()
+}
+
+/// Usable releases, newest version first. A release without a checksum is left out.
+pub fn parse(json: &str, folder: &str) -> Result<Vec<Release>> {
+    let raw: Vec<RawRelease> = serde_json::from_str(json).map_err(why("GitHub sent an answer that can't be read"))?;
+    let mut found: Vec<(semver::Version, Release)> = raw.into_iter().filter(|r| !r.draft).filter_map(|r| {
+        let version = version(&r.tag_name)?;
+        let asset = r.assets.into_iter()
+            .find(|a| a.name.starts_with(folder) && a.name.to_lowercase().ends_with(".zip"))?;
+        let sha256 = asset.digest?.strip_prefix("sha256:")?.to_lowercase();
+        Some((version.clone(), Release {
+            version: version.to_string(),
+            date: r.published_at.unwrap_or_default().chars().take(10).collect(),
+            notes: r.body.unwrap_or_default(),
+            prerelease: r.prerelease || !version.pre.is_empty(),
+            url: asset.browser_download_url,
+            sha256,
+        }))
+    }).collect();
+    found.sort_by(|a, b| b.0.cmp(&a.0));
+    Ok(found.into_iter().map(|(_, r)| r).collect())
+}
+
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(120)))
+        .timeout_connect(Some(Duration::from_secs(10)))
+        .https_only(true)
+        .user_agent("icarus-mod-manager")
+        .tls_config(ureq::tls::TlsConfig::builder()
+            .provider(ureq::tls::TlsProvider::NativeTls)
+            .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+            .build())
+        .build().into()
+}
+
+fn github_error(e: ureq::Error) -> String {
+    match e {
+        ureq::Error::StatusCode(403 | 429) => "GitHub allows 60 checks an hour, and they are used up. Try again later.".into(),
+        ureq::Error::StatusCode(404) => "The mod's GitHub page is not public.".into(),
+        e => format!("Could not reach GitHub: {e}"),
+    }
+}
+
+impl Source {
+    pub fn list(&self, repo: &str, folder: &str) -> Result<Vec<Release>> {
+        let json = match self {
+            Source::GitHub => agent()
+                .get(format!("https://api.github.com/repos/{OWNER}/{repo}/releases?per_page=50"))
+                .header("Accept", "application/vnd.github+json")
+                .call().map_err(github_error)?
+                .body_mut().read_to_string().map_err(why("Could not read GitHub's answer"))?,
+            Source::Folder(dir) => match std::fs::read_to_string(dir.join(format!("{repo}.json"))) {
+                Ok(text) => text,
+                Err(_) => "[]".into(),
+            },
+        };
+        parse(&json, folder)
+    }
+
+    /// The zip's bytes, only when they match the checksum.
+    pub fn download(&self, url: &str, sha256: &str) -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        match self {
+            Source::Folder(dir) if !url.starts_with("https://") => {
+                bytes = std::fs::read(dir.join(url)).map_err(why("Could not read the test zip"))?;
+            }
+            _ => {
+                agent().get(url).call().map_err(github_error)?
+                    .body_mut().with_config().limit(MAX_ZIP).reader()
+                    .read_to_end(&mut bytes).map_err(why("The download stopped"))?;
+            }
+        }
+        let got: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+        if got != sha256 {
+            return Err("The download doesn't match its checksum, so it was not installed.".into());
+        }
+        Ok(bytes)
+    }
+}

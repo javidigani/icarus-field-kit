@@ -1,0 +1,47 @@
+"""Builds a folder to try the manager in: a pretend Icarus folder and pretend releases.
+
+python3 tools/make_test_kit.py <folder with the mod repos> <UE4SS_v4.0.0.zip> <output folder>
+
+Release 0.1.0 is each repo's main branch and 0.2.0 its keep-data-on-update branch, so the zips hold
+the real mods. The version numbers are made up and nothing is published.
+"""
+import hashlib, io, json, pathlib, shutil, subprocess, sys, zipfile
+
+MODS = {
+    "minimap": "IcarusMinimapBridge", "cairn-atlas": "IcarusCairnAtlas", "box-sorting": "IcarusDumpBox",
+    "orbital-notepad": "IcarusOrbitalNotepad", "upkeep-board": "IcarusUpkeepBoard", "network-graph": "IcarusNetworkGraph",
+}
+
+
+def branch_zip(repo, branch, folder):
+    return subprocess.run(["git", "-C", str(repo), "archive", "--format=zip", branch, folder, "LICENSE"],
+                          check=True, capture_output=True).stdout
+
+
+def main():
+    repos, ue4ss, out = (pathlib.Path(a) for a in sys.argv[1:4])
+    if out.exists():
+        sys.exit(f"{out} already exists")
+    releases, win64 = out / "releases", out / "Icarus/Icarus/Binaries/Win64"
+    releases.mkdir(parents=True)
+    win64.mkdir(parents=True)
+    (win64 / "Icarus-Win64-Shipping.exe").write_text("Not the game. It marks this pretend folder as Icarus.\n")
+    shutil.copy(ue4ss, releases)
+    for name, folder in MODS.items():
+        listed = []
+        for version, branch in (("0.2.0", "origin/keep-data-on-update"), ("0.1.0", "origin/main")):
+            data, file = branch_zip(repos / name, branch, folder), f"{folder}-v{version}.zip"
+            (releases / file).write_bytes(data)
+            listed.append({"tag_name": f"v{version}", "published_at": "2026-12-29T00:00:00Z", "body": "Test release.",
+                           "assets": [{"name": file, "browser_download_url": file,
+                                       "digest": "sha256:" + hashlib.sha256(data).hexdigest()}]})
+        (releases / f"icarus-{name}.json").write_text(json.dumps(listed, indent=1))
+    # UE4SS, and one mod installed by hand with labels in its own folder, as on a PC that had it before.
+    with zipfile.ZipFile(ue4ss) as z:
+        z.extractall(win64)
+    with zipfile.ZipFile(io.BytesIO(branch_zip(repos / "box-sorting", "origin/main", "IcarusDumpBox"))) as z:
+        z.extractall(win64 / "ue4ss/Mods")
+    (win64 / "ue4ss/Mods/IcarusDumpBox/boxes_TEST.txt").write_text("made-up labels\n")
+
+
+main()

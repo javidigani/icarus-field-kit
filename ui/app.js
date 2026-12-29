@@ -1,0 +1,157 @@
+// Shows what manager-core reports and sends it the player's choices. No file or network work here.
+const $ = id => document.getElementById(id);
+let view = null, busy = "", message = null;
+
+// Text always goes in as text, never as HTML: release notes and errors come from outside.
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else node[key] = value;
+  }
+  node.append(...children.filter(c => c !== null && c !== undefined && c !== false));
+  return node;
+}
+
+async function run(name, args = {}, doing = "Working…") {
+  if (busy) return false;
+  busy = doing; message = null; draw();
+  let ok = true;
+  try {
+    view = await window.__TAURI__.core.invoke("call", { name, args });
+    if (view.problems.length) message = { bad: true, text: view.problems.join(" "), startAnyway: name === "play" };
+    else if (view.note) message = { text: view.note };
+  } catch (error) { ok = false; message = { bad: true, text: String(error) }; }
+  busy = ""; draw();
+  return ok;
+}
+
+const day = seconds => new Date(seconds * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+
+function draw() {
+  const lines = [];
+  if (busy) lines.push(el("div", { className: "message" }, el("p", {}, busy)));
+  if (message) lines.push(el("div", { className: "message " + (message.bad ? "bad" : "good") }, el("p", {}, message.text),
+    message.startAnyway && el("button", { onclick: () => run("start") }, "Start anyway"),
+    el("button", { onclick: () => { message = null; draw(); } }, "OK")));
+  if (view?.test) lines.push(el("div", { className: "message" }, el("p", {}, "Test copy: nothing here touches your real game.")));
+  if (view && !view.icarus) lines.push(el("div", { className: "message bad" }, el("p", {}, "Icarus was not found through Steam."),
+    el("button", { className: "go", disabled: !!busy, onclick: () => run("choose") }, "Choose its folder")));
+  else if (view && !view.ue4ss) lines.push(el("div", { className: "message" },
+    el("p", {}, `The mods need UE4SS ${view.ue4ss_version}, a free mod loader. It adds files next to the game and changes none.`),
+    el("button", { className: "go", disabled: !!busy || view.running, onclick: () => run("install_ue4ss", {}, "Installing UE4SS…") }, "Install UE4SS")));
+  if (view?.running) lines.push(el("div", { className: "message" }, el("p", {}, "Icarus is running. Close it to change mods."),
+    el("button", { disabled: !!busy, onclick: () => run("view") }, "Look again")));
+  $("messages").replaceChildren(...lines);
+  if (!view) return;
+  $("where").textContent = view.icarus ?? "";
+  $("play").disabled = !!busy || !view.icarus || view.running;
+  $("check").disabled = !!busy;
+  $("auto-all").checked = view.auto;
+  $("auto-all").disabled = !!busy;
+  $("checked").textContent = view.checked_at ? "Checked " + day(view.checked_at) : "Not checked yet";
+  const focus = document.activeElement?.id;
+  $("mods").replaceChildren(...view.mods.map(row));
+  if (focus) $(focus)?.focus();
+}
+
+function row(m) {
+  const locked = !!busy || view.running || !view.ue4ss;
+  const auto = m.auto ?? view.auto;
+  let state, look = "";
+  if (m.state === "none") state = m.newest ? "Not installed" : "No release yet";
+  else if (m.held && m.update) { state = `Staying here, ${m.newest} is out`; }
+  else if (m.update) { state = m.state === "hand" ? `${m.newest} is out` : `${m.newest} is out` + (auto ? ", updates by itself" : ""); look = "new"; }
+  else if (m.newest) { state = "Up to date"; look = "fine"; }
+  else state = "No release yet";
+  const install = m.state === "none" ? m.newest && "Install" : m.update && "Update";
+  return el("section", { className: `mod ${m.state} ${m.on ? "" : "off"}` },
+    el("label", { className: "switch", title: m.on ? "On" : "Off" },
+      el("input", { type: "checkbox", id: "on-" + m.folder, checked: m.on, disabled: locked || m.state === "none", ariaLabel: m.name + " on",
+        onchange: e => run("set_on", { folder: m.folder, on: e.target.checked }) }), el("span")),
+    el("div", {},
+      el("h2", {}, m.name, m.key && el("span", { className: "tag" }, m.key), m.server && el("span", { className: "tag" }, "also on the server")),
+      el("p", { className: "about" }, m.about)),
+    el("div", {},
+      el("div", { className: "version" }, m.version ?? (m.state === "hand" ? "By hand" : "–")),
+      el("div", { className: "state " + look }, state)),
+    el("div", { className: "actions" },
+      install && el("button", { className: "go", disabled: locked, onclick: () => install === "Update" ? update(m) : run("install", { folder: m.folder }, `Installing ${m.name}…`) }, install),
+      el("button", { id: "more-" + m.folder, disabled: !!busy, onclick: () => more(m.folder) }, "Versions")),
+    m.error && el("p", { className: "error" }, m.error));
+}
+
+function show(...content) {
+  $("dialog").replaceChildren(...content);
+  if (!$("dialog").open) $("dialog").showModal();
+}
+const close = () => $("dialog").close();
+const foot = (...left) => el("div", { className: "foot" }, el("div", {}, ...left), el("button", { onclick: close }, "Close"));
+
+// A mod on the server and on the PCs has to match, so say it before the change.
+const together = m => m.server ? "This mod also runs on a dedicated server. Update the server and every player together." : "";
+
+function update(m) {
+  const go = () => { close(); run("install", { folder: m.folder }, `Updating ${m.name}…`); };
+  const notes = m.releases.find(r => r.version === m.newest)?.notes;
+  if (m.state !== "hand" && !m.server) return go();
+  show(el("h2", {}, `Update ${m.name} to ${m.newest}?`),
+    m.state === "hand" && el("p", {}, "You installed this copy by hand. The manager keeps a full backup of it, and your labels, lists and settings stay."),
+    m.server && el("p", {}, together(m)),
+    notes && el("small", { style: "white-space: pre-line" }, notes),
+    el("div", { className: "foot" }, el("button", { onclick: close }, "Not now"), el("button", { className: "go", onclick: go }, "Update")));
+}
+
+function more(folder) {
+  const m = view.mods.find(x => x.folder === folder);
+  const locked = !!busy || view.running || !view.ue4ss;
+  const auto = el("select", { ariaLabel: "Updates for this mod", onchange: async e => {
+    await run("set_auto", { folder, auto: { all: null, yes: true, no: false }[e.target.value] });
+    more(folder);
+  } }, el("option", { value: "all" }, `Same as all mods (${view.auto ? "automatic" : "by hand"})`),
+    el("option", { value: "yes" }, "Automatic"), el("option", { value: "no" }, "By hand"));
+  auto.value = m.auto === null ? "all" : m.auto ? "yes" : "no";
+  show(el("h2", {}, m.name),
+    el("div", { className: "row" }, el("div", {}, "Updates", m.held && el("small", {}, "Paused because you chose an older version. Pick a setting here, or press Update, to start again."),
+      m.state === "hand" && el("small", {}, "Start once you have updated this copy with the manager.")), auto),
+    el("h3", {}, "Go back to a copy on this PC"),
+    ...(m.backups.length ? m.backups.map(b => el("div", { className: "row" },
+      el("div", {}, b.version ?? "Your copy, installed by hand", el("small", {}, "Replaced " + day(b.at))),
+      el("button", { disabled: locked, onclick: () => back(m, b) }, "Go back"))) : [el("small", {}, "None yet. A copy is kept each time a version changes.")]),
+    el("h3", {}, "Published versions"),
+    ...(m.releases.length ? m.releases.map(r => el("div", { className: "row" },
+      el("div", {}, r.version, r.prerelease && el("span", { className: "tag" }, "test version"), el("small", {}, r.date)),
+      r.version === m.version ? el("span", { className: "state fine" }, "Installed")
+        : el("button", { disabled: locked, onclick: () => pick(m, r) }, "Install"))) : [el("small", {}, "None yet.")]),
+    foot(m.state !== "none" && el("button", { disabled: locked, onclick: () => remove(m) }, "Remove mod")));
+}
+
+function pick(m, r) {
+  show(el("h2", {}, `Install ${m.name} ${r.version}?`),
+    el("p", {}, "Your labels, lists and settings stay as they are. An older version may not be able to read them. If so, go back to a copy on this PC, which can bring its own saved files along."),
+    m.server && el("p", {}, together(m)),
+    el("div", { className: "foot" }, el("button", { onclick: () => more(m.folder) }, "Not now"),
+      el("button", { className: "go", onclick: () => { close(); run("install", { folder: m.folder, version: r.version }, `Installing ${m.name} ${r.version}…`); } }, "Install")));
+}
+
+function back(m, b) {
+  const go = data => { close(); run("go_back", { folder: m.folder, id: b.id, data }, `Going back on ${m.name}…`); };
+  show(el("h2", {}, `Go back to ${b.version ?? "your own copy"} of ${m.name}?`),
+    m.server && el("p", {}, together(m)),
+    el("div", { className: "choices" },
+      el("button", { onclick: () => go("then") }, "Use the saved files from then", el("small", {}, `Labels, lists and settings as they were on ${day(b.at)}. Safest for an older version. What you have now goes into a backup.`)),
+      el("button", { onclick: () => go("keep") }, "Keep the saved files I have now", el("small", {}, "Nothing you wrote since is lost, but an older version may not be able to read it."))),
+    el("div", { className: "foot" }, el("button", { onclick: () => more(m.folder) }, "Not now")));
+}
+
+function remove(m) {
+  show(el("h2", {}, `Remove ${m.name}?`),
+    el("p", {}, "The manager keeps a copy you can go back to, and leaves your saved files in place."),
+    el("div", { className: "foot" }, el("button", { onclick: () => more(m.folder) }, "Not now"),
+      el("button", { className: "go", onclick: () => { close(); run("remove", { folder: m.folder }, `Removing ${m.name}…`); } }, "Remove")));
+}
+
+$("play").onclick = () => run("play", {}, "Updating mods and starting Icarus…");
+$("check").onclick = () => run("check", { force: true }, "Checking for updates…");
+$("auto-all").onchange = e => run("set_auto_all", { auto: e.target.checked });
+run("view").then(() => run("check", { force: false }, "Checking for updates…"));

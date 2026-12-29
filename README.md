@@ -1,0 +1,53 @@
+# Icarus Mod Manager
+
+A small Windows app for the Steam game **Icarus** that installs, updates and switches our [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) mods.
+
+**Status:** first version, for testing. None of the mods has a published release yet, so against GitHub every mod says "No release yet". Use the test kit to try it.
+
+- Finds Icarus through Steam, and installs UE4SS 4.0.0 if no mod loader is there.
+- Checks each mod's GitHub releases when it opens, at most every 15 minutes, or when you press **Check for updates**.
+- Turns single mods on and off.
+- Updates by itself or by hand, for all mods or per mod.
+- Goes back to an earlier version, with the saved files from then or the ones you have now.
+
+It changes files only while Icarus is closed, and only our mods' folders, their saved files and their lines in `mods.txt`. It leaves other mods and an existing UE4SS alone.
+
+## Where things are
+
+| Path | What it is |
+| --- | --- |
+| `ue4ss\Mods\<Mod>\mod-manager.json` | The installed version and the files that came with it |
+| `ue4ss\IcarusModManager\backups` | Copies from before each change: the last 5 per mod, and every copy that was installed by hand |
+| `%LOCALAPPDATA%\io.github.javidigani.icarus-mod-manager` | The manager's own settings |
+
+## What a mod's release needs
+
+- A tag such as `v0.1.0`. Drafts are ignored, and pre-releases are only installed when picked.
+- One zip whose name starts with the mod's folder name. It holds that folder, and may have files such as `LICENSE` beside it.
+
+GitHub adds the SHA-256 checksum itself. A download that doesn't match it is not installed. The list of mods is in `core/src/catalog.rs`.
+
+## Build and test
+
+```
+cargo test -p manager-core
+cargo test -p manager-core -- --ignored          # downloads the real UE4SS
+
+python3 tools/make_test_kit.py <mod repos> <UE4SS_v4.0.0.zip> kit
+cargo build -p manager-core --example bridge
+node tests/window.js kit shots                   # needs Playwright
+
+rustup target add x86_64-pc-windows-gnu          # on Linux, with mingw-w64
+cargo build --release -p icarus-mod-manager --target x86_64-pc-windows-gnu
+```
+
+Ship `WebView2Loader.dll` next to the exe. `icarus-mod-manager.exe --test <test kit>` works on the kit's pretend Icarus folder and pretend releases.
+
+| Folder | What it does |
+| --- | --- |
+| `core/` | All file and network work, with its tests |
+| `app/` | The Windows app around it, built with Tauri |
+| `ui/` | The window |
+| `tools/`, `tests/` | The test kit and the window test |
+
+The fonts in `ui/fonts` are Oxanium and Saira, under the SIL Open Font License.
