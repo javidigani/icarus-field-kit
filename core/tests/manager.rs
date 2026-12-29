@@ -389,20 +389,22 @@ fn opens_only_web_links() {
 #[cfg(windows)]
 #[test]
 fn updates_while_another_program_has_the_folder_open() {
+    use std::os::windows::fs::OpenOptionsExt;
     let mut w = World::new();
     w.release("v0.1.0");
     for folder in [BOX, "IcarusDumpBox"] {
         w.write(&format!("{folder}/Scripts/main.lua"), "by hand");
         w.write(&format!("{folder}/viewer/map.png"), "a map");
     }
-    let mut open: Vec<_> = [BOX, "IcarusDumpBox"].iter().map(|f| std::process::Command::new("ping")
-        .args(["-n", "60", "127.0.0.1"]).stdout(std::process::Stdio::null())
-        .current_dir(w.mods().join(f).join("viewer")).spawn().unwrap()).collect();
+    // What Windows itself holds for a program that works in a folder: others can't move or delete it.
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000; // needed to open a folder
+    let open: Vec<_> = [BOX, "IcarusDumpBox"].iter().flat_map(|f| [w.mods().join(f), w.mods().join(f).join("viewer")])
+        .map(|dir| fs::OpenOptions::new().read(true).share_mode(3).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(dir).unwrap()).collect();
     assert!(fs::rename(w.mods().join(BOX), w.mods().join("elsewhere")).is_err(), "Windows holds the folder");
     let mut m = w.manager();
     let result = m.install(BOX, None);
     let (now, old) = (the_box(&m), w.mods().join("IcarusDumpBox/Scripts/main.lua").exists());
-    for p in &mut open { let _ = p.kill(); let _ = p.wait(); }
+    drop(open);
     result.unwrap();
     assert_eq!((now.version.as_deref(), now.backups.len(), old), (Some("0.1.0"), 2, false));
     assert_eq!(w.read(&format!("{BOX}/viewer/map.png")), "a map");
