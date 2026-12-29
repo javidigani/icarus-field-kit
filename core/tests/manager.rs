@@ -47,7 +47,7 @@ impl World {
     fn manager(&self) -> Manager {
         let mut m = Manager::new(&self.root.join("home"), Source::Folder(self.root.join("releases"))).with_running(|| Ok(false));
         m.choose(&self.root.join("Icarus")).unwrap();
-        m.check(true).unwrap();
+        m.check().unwrap();
         m
     }
 }
@@ -68,7 +68,7 @@ fn installs_updates_and_keeps_saved_files() {
     w.write(&format!("{BOX}_boxes_A.txt"), "labels");
     w.write(&format!("{BOX}/in_folder.txt"), "mine");
     w.release("v0.2.0");
-    m.check(true).unwrap();
+    m.check().unwrap();
     assert!(the_box(&m).update);
     m.install(BOX, None).unwrap();
     assert_eq!(w.read(&format!("{BOX}/Scripts/main.lua")), "code v0.2.0");
@@ -85,7 +85,7 @@ fn going_back_can_keep_or_restore_saved_files() {
     m.install(BOX, None).unwrap();
     w.write(&format!("{BOX}_boxes_A.txt"), "old labels");
     w.release("v0.2.0");
-    m.check(true).unwrap();
+    m.check().unwrap();
     m.install(BOX, None).unwrap();
     w.write(&format!("{BOX}_boxes_A.txt"), "new labels");
     w.write(&format!("{BOX}_boxes_B.txt"), "new file");
@@ -144,7 +144,7 @@ fn off_clears_both_switches_and_survives_an_update() {
     assert!(!switch::is_on(&w.mods(), BOX));
     assert_eq!(w.read("mods.txt"), list.replace("IcarusVanillaPlus_BoxSorting : 1", "IcarusVanillaPlus_BoxSorting : 0"));
     w.release("v0.2.0");
-    m.check(true).unwrap();
+    m.check().unwrap();
     m.install(BOX, None).unwrap();
     assert!(!the_box(&m).on);
     m.set_on(BOX, true).unwrap();
@@ -161,7 +161,7 @@ fn refuses_bad_zips_and_a_running_game() {
     w.release_zip("v0.2.0", zip(&[(&main, "x")]), Some("0".repeat(64)));
     w.release_zip("v0.3.0", zip(&[(&main, "x"), ("IcarusVanillaPlus_BoxSorting/../../evil.lua", "x")]), None);
     w.release_zip("v0.4.0", zip(&[(&main, "x"), ("Other/Scripts/main.lua", "x")]), None);
-    m.check(true).unwrap();
+    m.check().unwrap();
     for v in ["0.2.0", "0.3.0", "0.4.0"] {
         assert!(m.install(BOX, Some(v)).is_err(), "{v}");
         assert_eq!(w.read(&main), "code v0.1.0");
@@ -354,4 +354,16 @@ fn moves_a_mod_from_its_old_name_and_back() {
     switch::set(&w.mods(), "OldBox", false).unwrap();
     place.install(&info, "1.0.0", &new).unwrap();
     assert!(!w.mods().join("OldBox").exists() && !switch::is_on(&w.mods(), "New_Box"));
+}
+
+#[test]
+fn a_check_without_releases_counts_and_one_without_an_answer_does_not() {
+    let w = World::new();
+    let mut m = w.manager();
+    let first = m.view().checked_at;
+    assert!(first > 0);
+    fs::write(w.root.join("releases/icarus-vanilla-plus-minimap.json"), "no answer").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    assert!(m.check().unwrap_err().starts_with("Could not check for updates."));
+    assert_eq!(m.view().checked_at, first);
 }

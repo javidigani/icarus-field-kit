@@ -66,8 +66,8 @@ pub const MODS: &[ModInfo] = &[
         about: "Nearby power and water as a graph of what feeds what.", server: false,
         simulation: include_str!("../../sims/IcarusVanillaPlus_NetworkGraph.html") },
     ModInfo { folder: "IcarusVanillaPlus_OrbitalNotepad", old_folder: "IcarusOrbitalNotepad",
-        repo: "icarus-vanilla-plus-orbital-notepad", name: "Orbital Notepad", key: "F6",
-        about: "A to-do list on your screen while you play, with tasks just for you or for everyone on the server.", server: true,
+        repo: "icarus-vanilla-plus-orbital-notepad", name: "Orbital Notepad", key: "",
+        about: "A shared to-do list, opened from the Orbital Exchange.", server: true,
         simulation: include_str!("../../sims/IcarusVanillaPlus_OrbitalNotepad.html") },
 ];
 

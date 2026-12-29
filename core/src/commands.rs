@@ -10,7 +10,7 @@ impl Manager {
         match name {
             "view" => {}
             "check" => {
-                self.check(args["force"].as_bool().unwrap_or(false))?;
+                self.check()?;
                 // Not while the game runs: that is no problem worth showing on opening.
                 if !self.view().running { (note, problems) = self.update_due(); }
             }

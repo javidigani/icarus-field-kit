@@ -52,7 +52,7 @@ function draw() {
   $("check").disabled = !!busy;
   $("auto-all").checked = view.auto;
   $("auto-all").disabled = !!busy;
-  $("checked").textContent = view.checked_at ? "Checked " + day(view.checked_at) : "Not checked yet";
+  $("checked").textContent = view.checked_at ? "Checked " + new Date(view.checked_at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "medium" }) : "Not checked yet";
   const focus = document.activeElement?.id;
   $("mods").replaceChildren(...(view.icarus ? view.groups.map(group) : [setup()]));
   if (focus) $(focus)?.focus();
@@ -78,7 +78,7 @@ function setup() {
 }
 
 async function use(name, args) {
-  if (await run(name, args) && view.icarus && !message) run("check", { force: false }, "Checking for updates…");
+  if (await run(name, args) && view.icarus && !message) run("check", {}, "Checking for updates…");
 }
 const chooseFolder = () => use("choose");
 
@@ -113,8 +113,7 @@ function row(m) {
     el("div", { className: "actions" },
       install && el("button", { className: "go", disabled: locked, onclick: () => act(m) }, install),
       el("button", { id: "try-" + m.folder, onclick: () => tryOut(m.folder) }, "Try it"),
-      el("button", { id: "more-" + m.folder, disabled: !!busy, onclick: () => more(m.folder) }, "Versions")),
-    m.error && el("p", { className: "error" }, m.error));
+      el("button", { id: "more-" + m.folder, disabled: !!busy, onclick: () => more(m.folder) }, "Versions")));
 }
 
 // The simulation fills the window, with the choice to install it right above.
@@ -220,7 +219,7 @@ function remove(m) {
 
 $("folder").onclick = chooseFolder;
 $("play").onclick = () => run("play", {}, "Updating mods and starting Icarus…");
-$("check").onclick = () => run("check", { force: true }, "Checking for updates…");
+$("check").onclick = () => run("check", {}, "Checking for updates…");
 $("auto-all").onchange = e => run("set_auto_all", { auto: e.target.checked });
 
 (async () => {
@@ -228,6 +227,6 @@ $("auto-all").onchange = e => run("set_auto_all", { auto: e.target.checked });
   await run("update_self", {}, "Checking for a newer version of the manager…");
   if (!view?.icarus) return;
   const said = message; // that the manager updated itself, or why it could not
-  await run("check", { force: false }, "Checking for updates…");
+  await run("check", {}, "Checking for updates…");
   if (said && !message) { message = said; draw(); }
 })();

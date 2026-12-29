@@ -8,7 +8,6 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, path::{Path, PathBuf}};
 
-const CHECK_AGAIN_AFTER: u64 = 15 * 60;
 pub const OWN_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const UE4SS_VERSION: &str = "4.0.0";
 const UE4SS_URL: &str = "https://github.com/UE4SS-RE/RE-UE4SS/releases/download/v4.0.0/UE4SS_v4.0.0.zip";
@@ -23,6 +22,8 @@ struct Saved {
     auto: bool,
     mods: BTreeMap<String, Choice>,
     checked: BTreeMap<String, Checked>,
+    /// When GitHub last answered for every mod.
+    checked_at: u64,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -36,7 +37,7 @@ struct Choice {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
-struct Checked { at: u64, releases: Vec<Release>, error: Option<String> }
+struct Checked { releases: Vec<Release> }
 
 #[derive(Serialize)]
 pub struct View {
@@ -67,7 +68,6 @@ pub struct ModView {
     pub held: bool,
     pub releases: Vec<Release>,
     pub backups: Vec<Backup>,
-    pub error: Option<String>,
 }
 
 pub struct Manager {
@@ -164,7 +164,7 @@ impl Manager {
             ue4ss_version: UE4SS_VERSION,
             running: (self.running)().unwrap_or(false),
             auto: self.saved.auto,
-            checked_at: self.saved.checked.values().map(|c| c.at).min().unwrap_or(0),
+            checked_at: self.saved.checked_at,
             test: self.is_test(),
             mods: catalog::MODS.iter().map(|m| self.view_mod(m, place.as_ref())).collect(),
         }
@@ -193,20 +193,18 @@ impl Manager {
             held: choice.held,
             releases: checked.releases,
             backups: place.map(|p| p.backups(info)).unwrap_or_default(),
-            error: checked.error,
         }
     }
 
-    /// Asks GitHub for each mod's releases. force: also when it was asked a moment ago.
-    pub fn check(&mut self, force: bool) -> Result<()> {
+    /// Asks GitHub for each mod's releases. A mod without any is a normal answer. When GitHub can't
+    /// be asked, that is so for every mod: the last known releases and the last time stay.
+    pub fn check(&mut self) -> Result<()> {
         for info in catalog::MODS {
-            let entry = self.saved.checked.entry(info.folder.into()).or_default();
-            if !force && now().saturating_sub(entry.at) < CHECK_AGAIN_AFTER { continue; }
-            match self.source.list(info.repo, info.folder) {
-                Ok(releases) => *entry = Checked { at: now(), releases, error: None },
-                Err(e) => entry.error = Some(e), // the last known releases stay
-            }
+            let releases = self.source.list(info.repo, info.folder)
+                .map_err(|e| format!("Could not check for updates. {e}"))?;
+            self.saved.checked.insert(info.folder.into(), Checked { releases });
         }
+        self.saved.checked_at = now();
         self.save()
     }
 
