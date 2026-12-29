@@ -68,6 +68,7 @@ const act = m => offer(m) === "Update" ? update(m) : run("install", { folder: m.
 function setup() {
   const found = view.found, choose = text => el("button", { disabled: !!busy, onclick: chooseFolder }, text);
   return el("section", { id: "setup" },
+    el("img", { src: "images/mod-manager.jpg", alt: "" }),
     el("h2", {}, found.length > 1 ? "Which of these is your Icarus?" : found.length ? "Is this your Icarus?" : "Where is Icarus installed?"),
     ...found.map(path => el("div", { className: "place" }, el("code", {}, path),
       el("button", { className: "go", disabled: !!busy, onclick: () => use("confirm", { path }) }, "Yes, use this folder"))),
@@ -101,6 +102,8 @@ function row(m) {
     el("label", { className: "switch", title: m.on ? "On" : "Off" },
       el("input", { type: "checkbox", id: "on-" + m.folder, checked: m.on, disabled: locked || m.state === "none", ariaLabel: m.name + " on",
         onchange: e => run("set_on", { folder: m.folder, on: e.target.checked }) }), el("span")),
+    // For the mouse only: the Try it button does the same for the keyboard and screen readers.
+    el("img", { src: `images/${m.folder}.jpg`, alt: "", title: "Try it", onclick: () => tryOut(m.folder) }),
     el("div", {},
       el("h3", {}, m.name, m.key && el("span", { className: "tag" }, m.key), m.server && el("span", { className: "tag" }, "also on the server")),
       el("p", { className: "about" }, m.about)),

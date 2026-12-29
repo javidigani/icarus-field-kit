@@ -65,7 +65,7 @@ A build made on Linux needs `WebView2Loader.dll` next to the exe. The GitHub bui
 | --- | --- |
 | `core/` | All file and network work, with its tests |
 | `app/` | The Windows app around it, built with Tauri |
-| `ui/` | The window |
+| `ui/` | The window. Its pictures are small copies of the repo images, made by `tools/make_images.py` |
 | `sims/` | The mods' simulations |
 | `tools/`, `tests/` | The test kit and the window test |
 
