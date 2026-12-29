@@ -2,17 +2,23 @@
 
 python3 tools/make_test_kit.py <folder with the mod repos> <UE4SS_v4.0.0.zip> <output folder> [<newer app.exe> <its version>]
 
-Release 0.1.0 is each repo's main branch and 0.2.0 its keep-data-on-update branch, or main again
-where that branch doesn't exist, so the zips hold the real mods.
+Releases 0.1.0 and 0.2.0 both hold the real mod, from the repo's vanilla-plus-names branch, or from
+main once that is merged.
 With a newer app, the kit also has a pretend release of the manager, to try how it updates itself. The version numbers are made up and nothing is published.
 """
 import hashlib, io, json, pathlib, shutil, subprocess, sys, zipfile
 
 MODS = {
-    "minimap": "IcarusMinimapBridge", "cairn-atlas": "IcarusCairnAtlas", "box-sorting": "IcarusDumpBox",
-    "bench-fetch": "IcarusBenchFetch",
-    "orbital-notepad": "IcarusOrbitalNotepad", "upkeep-board": "IcarusUpkeepBoard", "network-graph": "IcarusNetworkGraph",
+    "minimap": "IcarusVanillaPlus_Minimap",
+    "cairn-atlas": "IcarusVanillaPlus_CairnAtlas",
+    "box-sorting": "IcarusVanillaPlus_BoxSorting",
+    "orbital-notepad": "IcarusVanillaPlus_OrbitalNotepad",
+    "upkeep-board": "IcarusVanillaPlus_UpkeepBoard",
+    "network-graph": "IcarusVanillaPlus_NetworkGraph",
+    "bench-fetch": "IcarusVanillaPlus_BenchFetch",
 }
+# The last box sorting under its old folder name, for the copy that was installed by hand.
+OLD_BOX = ("953e2dd37ce3ab0382fb8d6fb0e3a860b18c3043", "IcarusDumpBox")
 
 
 def branch_zip(repo, branch, folder):
@@ -35,14 +41,14 @@ def main():
     shutil.copy(ue4ss, releases)
     for name, folder in MODS.items():
         listed = []
-        for version, branch in (("0.2.0", "origin/keep-data-on-update"), ("0.1.0", "origin/main")):
-            branch = branch if has(repos / name, branch) else "origin/main"
+        branch = "origin/vanilla-plus-names" if has(repos / name, "origin/vanilla-plus-names") else "origin/main"
+        for version in ("0.2.0", "0.1.0"):
             data, file = branch_zip(repos / name, branch, folder), f"{folder}-v{version}.zip"
             (releases / file).write_bytes(data)
             listed.append({"tag_name": f"v{version}", "published_at": "2026-12-29T00:00:00Z", "body": "Test release.",
                            "assets": [{"name": file, "browser_download_url": file,
                                        "digest": "sha256:" + hashlib.sha256(data).hexdigest()}]})
-        (releases / f"icarus-{name}.json").write_text(json.dumps(listed, indent=1))
+        (releases / f"icarus-vanilla-plus-{name}.json").write_text(json.dumps(listed, indent=1))
     if len(sys.argv) > 5:
         app, version = pathlib.Path(sys.argv[4]), sys.argv[5]
         file = releases / f"IcarusVanillaPlus-v{version}.zip"
@@ -55,7 +61,7 @@ def main():
     # UE4SS, and one mod installed by hand with labels in its own folder, as on a PC that had it before.
     with zipfile.ZipFile(ue4ss) as z:
         z.extractall(win64)
-    with zipfile.ZipFile(io.BytesIO(branch_zip(repos / "box-sorting", "origin/main", "IcarusDumpBox"))) as z:
+    with zipfile.ZipFile(io.BytesIO(branch_zip(repos / "box-sorting", *OLD_BOX))) as z:
         z.extractall(win64 / "ue4ss/Mods")
     (win64 / "ue4ss/Mods/IcarusDumpBox/boxes_TEST.txt").write_text("made-up labels\n")
 

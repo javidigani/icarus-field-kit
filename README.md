@@ -24,6 +24,8 @@ It changes files only while Icarus is closed, and only our mods' folders, their 
 | `ue4ss\IcarusVanillaPlus\backups` | Copies from before each change: the last 5 per mod, and every copy that was installed by hand |
 | `%LOCALAPPDATA%\io.github.javidigani.icarus-vanilla-plus-mod-manager` | The manager's own settings |
 
+The mods had other folder names before. A copy under an old name moves to a backup when it is updated, and its saved files get the new name.
+
 ## What a mod's release needs
 
 - A tag such as `v0.1.0`. Drafts are ignored, and pre-releases are only installed when picked.

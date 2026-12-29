@@ -2,7 +2,7 @@ use manager_core::{game, install::Data, manager::Manager, releases::{parse, Sour
 use sha2::{Digest, Sha256};
 use std::{fs, io::Write, path::{Path, PathBuf}, sync::atomic::{AtomicU32, Ordering}};
 
-const BOX: &str = "IcarusDumpBox";
+const BOX: &str = "IcarusVanillaPlus_BoxSorting";
 static N: AtomicU32 = AtomicU32::new(0);
 
 fn zip(files: &[(&str, &str)]) -> Vec<u8> {
@@ -37,7 +37,7 @@ impl World {
         let sha = sha.unwrap_or_else(|| Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect());
         fs::write(self.root.join("releases").join(&name), bytes).unwrap();
         self.releases.push(format!(r#"{{"tag_name":"{v}","published_at":"2026-12-29T00:00:00Z","body":"n","assets":[{{"name":"{name}","browser_download_url":"{name}","digest":"sha256:{sha}"}}]}}"#));
-        fs::write(self.root.join("releases/icarus-box-sorting.json"), format!("[{}]", self.releases.join(","))).unwrap();
+        fs::write(self.root.join("releases/icarus-vanilla-plus-box-sorting.json"), format!("[{}]", self.releases.join(","))).unwrap();
     }
     fn release(&mut self, v: &str) {
         let main = format!("code {v}");
@@ -135,14 +135,14 @@ fn takes_over_a_copy_installed_by_hand() {
 #[test]
 fn off_clears_both_switches_and_survives_an_update() {
     let mut w = World::new();
-    let list = "Other : 1\r\nIcarusDumpBox : 1\r\n\r\n; Built-in keybinds, do not move up!\r\nKeybinds : 1\r\n";
+    let list = "Other : 1\r\nIcarusVanillaPlus_BoxSorting : 1\r\n\r\n; Built-in keybinds, do not move up!\r\nKeybinds : 1\r\n";
     w.write("mods.txt", list);
     w.release("v0.1.0");
     let mut m = w.manager();
     m.install(BOX, None).unwrap();
     m.set_on(BOX, false).unwrap();
     assert!(!switch::is_on(&w.mods(), BOX));
-    assert_eq!(w.read("mods.txt"), list.replace("IcarusDumpBox : 1", "IcarusDumpBox : 0"));
+    assert_eq!(w.read("mods.txt"), list.replace("IcarusVanillaPlus_BoxSorting : 1", "IcarusVanillaPlus_BoxSorting : 0"));
     w.release("v0.2.0");
     m.check(true).unwrap();
     m.install(BOX, None).unwrap();
@@ -159,7 +159,7 @@ fn refuses_bad_zips_and_a_running_game() {
     m.install(BOX, None).unwrap();
     let main = format!("{BOX}/Scripts/main.lua");
     w.release_zip("v0.2.0", zip(&[(&main, "x")]), Some("0".repeat(64)));
-    w.release_zip("v0.3.0", zip(&[(&main, "x"), ("IcarusDumpBox/../../evil.lua", "x")]), None);
+    w.release_zip("v0.3.0", zip(&[(&main, "x"), ("IcarusVanillaPlus_BoxSorting/../../evil.lua", "x")]), None);
     w.release_zip("v0.4.0", zip(&[(&main, "x"), ("Other/Scripts/main.lua", "x")]), None);
     m.check(true).unwrap();
     for v in ["0.2.0", "0.3.0", "0.4.0"] {
@@ -202,9 +202,9 @@ fn keeps_five_backups_and_every_hand_copy() {
 
 #[test]
 fn reads_github_releases() {
-    let json = r#"[{"tag_name":"v0.9.0","assets":[{"name":"IcarusDumpBox-v0.9.0.zip","browser_download_url":"u","digest":"sha256:AB"}]},
-      {"tag_name":"v0.10.0","body":null,"assets":[{"name":"IcarusDumpBox-v0.10.0.zip","browser_download_url":"u","digest":"sha256:cd"}]},
-      {"tag_name":"v0.11.0","draft":true,"assets":[]},{"tag_name":"v0.12.0","assets":[{"name":"IcarusDumpBox.zip","browser_download_url":"u","digest":null}]}]"#;
+    let json = r#"[{"tag_name":"v0.9.0","assets":[{"name":"IcarusVanillaPlus_BoxSorting-v0.9.0.zip","browser_download_url":"u","digest":"sha256:AB"}]},
+      {"tag_name":"v0.10.0","body":null,"assets":[{"name":"IcarusVanillaPlus_BoxSorting-v0.10.0.zip","browser_download_url":"u","digest":"sha256:cd"}]},
+      {"tag_name":"v0.11.0","draft":true,"assets":[]},{"tag_name":"v0.12.0","assets":[{"name":"IcarusVanillaPlus_BoxSorting.zip","browser_download_url":"u","digest":null}]}]"#;
     let v: Vec<_> = parse(json, BOX).unwrap().into_iter().map(|r| r.version).collect();
     assert_eq!(v, ["0.10.0", "0.9.0"]);
 }

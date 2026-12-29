@@ -107,11 +107,12 @@ async function openInChromium() {
   await button(mod("Box Sorting"), "Update").click();
   await shot("2-take-over");
   await button(dialog, "Update").click(); await idle();
-  assert.equal(fs.readFileSync(path.join(mods, "IcarusDumpBox/boxes_TEST.txt"), "utf8"), "made-up labels\n");
+  assert.equal(fs.readFileSync(path.join(mods, "IcarusVanillaPlus_BoxSorting/boxes_TEST.txt"), "utf8"), "made-up labels\n");
   assert.match(await mod("Box Sorting").innerText(), /0\.2\.0/);
+  assert(!fs.existsSync(path.join(mods, "IcarusDumpBox")), "the copy under the old name is gone");
 
   await mod("Minimap").locator(".switch").click(); await idle();
-  assert(!fs.existsSync(path.join(mods, "IcarusMinimapBridge/enabled.txt")));
+  assert(!fs.existsSync(path.join(mods, "IcarusVanillaPlus_Minimap/enabled.txt")));
 
   await button(mod("Cairn Atlas"), "Versions").click();
   await dialog.locator(".row", { hasText: "0.1.0" }).getByRole("button", { name: "Install" }).click();
@@ -132,6 +133,7 @@ async function openInChromium() {
   await shot("5-go-back");
   await dialog.getByRole("button", { name: /Use the saved files from then/ }).click(); await idle();
   assert.match(await mod("Box Sorting").innerText(), /By hand/);
+  assert(fs.existsSync(path.join(mods, "IcarusDumpBox")) && !fs.existsSync(path.join(mods, "IcarusVanillaPlus_BoxSorting")));
 
   await page.setViewportSize({ width: 760, height: 520 });
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scrolling");
