@@ -70,3 +70,7 @@ A build made on Linux needs `WebView2Loader.dll` next to the exe. The GitHub bui
 | `tools/`, `tests/` | The test kit and the window test |
 
 The fonts in `ui/fonts` are Oxanium and Saira, under the SIL Open Font License.
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE). It does not cover the fonts, which have their own license above.

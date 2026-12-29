@@ -25,7 +25,7 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           mkdir out
           cp target/release/icarus-vanilla-plus-mod-manager.exe "out/Icarus Vanilla+ Mod Manager.exe"
-          cp ui/fonts/*-LICENSE.txt out/
+          cp LICENSE ui/fonts/*-LICENSE.txt out/
           (cd out && 7z a -tzip "../IcarusVanillaPlus-v$version.zip" .)
           gh release create "v$version" "IcarusVanillaPlus-v$version.zip" --draft --target "$GITHUB_SHA" \
             --title "Icarus Vanilla+ Mod Manager $version" \
