@@ -225,6 +225,7 @@ function welcome() {
       el("ul", {}, point("Small", "each mod does one job and stays out of your way."),
         point("Still Icarus", "no free items, no shortcuts past the challenge."),
         point("Your choice", "turn any mod on or off, just restart Icarus after making changes.")),
+      el("small", {}, "All Vanilla+ mods are designed to work together. You can use mods from other places alongside them at your own risk. We don't test or support those, since many include game-breaking experiences that don't fit Vanilla+."),
       el("button", { className: "main", autofocus: true, onclick: close }, "Choose my mods")));
   $("dialog").addEventListener("close", () => run("welcomed", {}, "Saving…"), { once: true });
 }
