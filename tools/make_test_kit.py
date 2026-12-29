@@ -2,13 +2,14 @@
 
 python3 tools/make_test_kit.py <folder with the mod repos> <UE4SS_v4.0.0.zip> <output folder>
 
-Release 0.1.0 is each repo's main branch and 0.2.0 its keep-data-on-update branch, so the zips hold
-the real mods. The version numbers are made up and nothing is published.
+Release 0.1.0 is each repo's main branch and 0.2.0 its keep-data-on-update branch, or main again
+where that branch doesn't exist, so the zips hold the real mods. The version numbers are made up and nothing is published.
 """
 import hashlib, io, json, pathlib, shutil, subprocess, sys, zipfile
 
 MODS = {
     "minimap": "IcarusMinimapBridge", "cairn-atlas": "IcarusCairnAtlas", "box-sorting": "IcarusDumpBox",
+    "bench-fetch": "IcarusBenchFetch",
     "orbital-notepad": "IcarusOrbitalNotepad", "upkeep-board": "IcarusUpkeepBoard", "network-graph": "IcarusNetworkGraph",
 }
 
@@ -16,6 +17,10 @@ MODS = {
 def branch_zip(repo, branch, folder):
     return subprocess.run(["git", "-C", str(repo), "archive", "--format=zip", branch, folder, "LICENSE"],
                           check=True, capture_output=True).stdout
+
+
+def has(repo, branch):
+    return subprocess.run(["git", "-C", str(repo), "rev-parse", "-q", "--verify", branch], capture_output=True).returncode == 0
 
 
 def main():
@@ -30,6 +35,7 @@ def main():
     for name, folder in MODS.items():
         listed = []
         for version, branch in (("0.2.0", "origin/keep-data-on-update"), ("0.1.0", "origin/main")):
+            branch = branch if has(repos / name, branch) else "origin/main"
             data, file = branch_zip(repos / name, branch, folder), f"{folder}-v{version}.zip"
             (releases / file).write_bytes(data)
             listed.append({"tag_name": f"v{version}", "published_at": "2026-12-29T00:00:00Z", "body": "Test release.",
