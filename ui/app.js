@@ -107,7 +107,7 @@ function row(m) {
       el("h3", {}, m.name, m.key && el("span", { className: "tag" }, m.key), m.server && el("span", { className: "tag" }, "also on the server")),
       el("p", { className: "about" }, m.about)),
     el("div", {},
-      el("div", { className: "version" }, m.version ?? (m.state === "hand" ? "By hand" : "Off")),
+      el("div", { className: "version" }, m.version ?? (m.state === "hand" ? "By hand" : "Not installed")),
       el("div", { className: "state " + look }, state)),
     el("div", { className: "actions" },
       m.update && el("button", { className: "go", disabled: locked, onclick: () => update(m) }, "Update"),
