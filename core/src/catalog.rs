@@ -36,6 +36,9 @@ pub const GROUPS: &[Group] = &[
     Group { name: "Pick up where you left off",
         together: "See what needs you, find out why the power or water ran short, and put the rest on your to-do list.",
         folders: &["IcarusVanillaPlus_UpkeepBoard", "IcarusVanillaPlus_NetworkGraph", "IcarusVanillaPlus_OrbitalNotepad"] },
+    Group { name: "All at a glance",
+        together: "The Icon Bar works with every mod above and shows which ones are running.",
+        folders: &["IcarusVanillaPlus_ModBar"] },
 ];
 
 pub const OWNER: &str = "javidigani";
@@ -69,6 +72,10 @@ pub const MODS: &[ModInfo] = &[
         repo: "icarus-vanilla-plus-orbital-notepad", name: "Orbital Notepad", key: "",
         about: "A shared to-do list, opened from the Orbital Exchange.", server: true,
         simulation: include_str!("../../sims/IcarusVanillaPlus_OrbitalNotepad.html") },
+    ModInfo { folder: "IcarusVanillaPlus_ModBar", old_folder: "",
+        repo: "icarus-vanilla-plus-mod-bar", name: "Icon Bar", key: "",
+        about: "A faint row of icons at the top of your screen, one for each Vanilla+ mod that is running.", server: false,
+        simulation: include_str!("../../sims/IcarusVanillaPlus_ModBar.html") },
 ];
 
 pub fn find(folder: &str) -> Option<&'static ModInfo> {

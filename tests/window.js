@@ -139,6 +139,12 @@ async function openInChromium() {
   assert.match(await mod("Box Sorting").innerText(), /By hand/);
   assert(fs.existsSync(path.join(mods, "IcarusDumpBox")) && !fs.existsSync(path.join(mods, "IcarusVanillaPlus_BoxSorting")));
 
+  await mod("Icon Bar").locator(".switch").click(); await idle();
+  assert(fs.existsSync(path.join(mods, "IcarusVanillaPlus_ModBar/enabled.txt")));
+  await mod("Icon Bar").scrollIntoViewIfNeeded();
+  assert.equal(await page.evaluate(() => { scrollTo(0, 9999); return scrollY; }), 0, "only the list scrolls, not the window");
+  await shot("7-icon-bar");
+
   await page.setViewportSize({ width: 760, height: 520 });
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scrolling");
   await shot("6-small-window");

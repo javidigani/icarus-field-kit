@@ -47,6 +47,7 @@ jobs:
           for mod in minimap cairn-atlas box-sorting bench-fetch orbital-notepad upkeep-board network-graph; do
             git clone -q "https://github.com/javidigani/icarus-$mod" "try/repos/$mod"
           done
+          git clone -q https://github.com/javidigani/icarus-vanilla-plus-mod-bar try/repos/mod-bar
           curl -sfL -o try/UE4SS_v4.0.0.zip https://github.com/UE4SS-RE/RE-UE4SS/releases/download/v4.0.0/UE4SS_v4.0.0.zip
           python tools/make_test_kit.py try/repos try/UE4SS_v4.0.0.zip try/kit try/newer/icarus-vanilla-plus-mod-manager.exe 99.0.0
       - name: Use the real app

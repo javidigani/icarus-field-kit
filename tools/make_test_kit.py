@@ -16,6 +16,7 @@ MODS = {
     "upkeep-board": "IcarusVanillaPlus_UpkeepBoard",
     "network-graph": "IcarusVanillaPlus_NetworkGraph",
     "bench-fetch": "IcarusVanillaPlus_BenchFetch",
+    "mod-bar": "IcarusVanillaPlus_ModBar",
 }
 # The last box sorting under its old folder name, for the copy that was installed by hand.
 OLD_BOX = ("953e2dd37ce3ab0382fb8d6fb0e3a860b18c3043", "IcarusDumpBox")
