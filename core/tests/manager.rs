@@ -175,9 +175,8 @@ fn refuses_bad_zips_and_a_running_game() {
     }
     for running in [(|| Ok(true)) as fn() -> manager_core::Result<bool>, || Err("unknown".into())] {
         let mut m = w.manager().with_running(running);
-        assert!(m.set_on(BOX, false).is_err() && m.install(BOX, Some("0.1.0")).is_err());
+        assert!(m.install(BOX, Some("0.1.0")).is_err());
     }
-    assert!(the_box(&m).on);
 }
 
 #[test]
@@ -442,4 +441,34 @@ fn says_whether_the_manager_is_the_newest() {
     fs::write(w.root.join("releases/icarus-vanilla-plus-mod-manager.json"), "no answer").unwrap();
     assert!(m.check().is_err());
     assert_eq!(own(&m), (None, false));
+}
+
+#[test]
+fn turns_mods_on_and_off_while_the_game_runs() {
+    let mut w = World::new();
+    w.release("v0.1.0");
+    let mut m = w.manager().with_running(|| Ok(true));
+    m.set_on(BOX, true).unwrap(); // installs it
+    assert!(the_box(&m).on && the_box(&m).version.as_deref() == Some("0.1.0"));
+    m.set_on(BOX, false).unwrap();
+    assert!(!the_box(&m).on);
+    w.release("v0.2.0");
+    m.check().unwrap();
+    m.set_on(BOX, true).unwrap();
+    assert_eq!(the_box(&m).version.as_deref(), Some("0.1.0"), "turning it on is no update");
+    assert!(m.install(BOX, None).is_err());
+}
+
+#[test]
+fn welcomes_new_players_once() {
+    let w = World::new();
+    let start = || Manager::new(&w.root.join("home"), Source::Folder(w.root.join("releases"))).with_running(|| Ok(false));
+    assert!(start().view().welcome && start().view().welcome, "until they have read it");
+    start().welcomed().unwrap();
+    assert!(!start().view().welcome);
+    // Settings from a version without the welcome.
+    let old = World::new();
+    fs::create_dir_all(old.root.join("home")).unwrap();
+    fs::write(old.root.join("home/settings.json"), serde_json::json!({ "confirmed": old.root.join("Icarus") }).to_string()).unwrap();
+    assert!(!Manager::new(&old.root.join("home"), Source::GitHub).view().welcome);
 }

@@ -19,6 +19,8 @@ struct Saved {
     /// Only a folder that the player confirmed.
     #[serde(rename = "confirmed")]
     icarus: Option<PathBuf>,
+    /// The player has seen the welcome.
+    welcomed: bool,
     auto: bool,
     mods: BTreeMap<String, Choice>,
     checked: BTreeMap<String, Checked>,
@@ -42,6 +44,8 @@ struct Checked { releases: Vec<Release> }
 #[derive(Serialize)]
 pub struct View {
     pub icarus: Option<PathBuf>,
+    /// The first time: show the welcome.
+    pub welcome: bool,
     /// Until a folder is confirmed: where Icarus seems to be.
     pub found: Vec<PathBuf>,
     pub own_version: &'static str,
@@ -89,6 +93,8 @@ impl Manager {
         let file = home.join("settings.json");
         let saved = fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         let mut me = Self { file, source, saved, running: game::running, own_newest: None };
+        // Players from before there was a welcome know the manager already.
+        me.saved.welcomed |= me.saved.icarus.is_some();
         // The player may have moved the game since. Then it is searched and confirmed again.
         if !me.saved.icarus.as_deref().is_some_and(game::is_icarus) { me.saved.icarus = None; }
         me
@@ -113,6 +119,8 @@ impl Manager {
                 .filter(|p| game::is_icarus(p)).into_iter().collect(),
         }
     }
+
+    pub fn welcomed(&mut self) -> Result<()> { self.saved.welcomed = true; self.save() }
 
     /// Uses the Icarus folder that the player confirmed or picked.
     pub fn choose(&mut self, folder: &Path) -> Result<()> {
@@ -163,6 +171,7 @@ impl Manager {
         let place = self.place().ok();
         View {
             icarus: self.saved.icarus.clone(),
+            welcome: !self.saved.welcomed,
             found: if self.saved.icarus.is_none() { self.search() } else { Vec::new() },
             own_version: OWN_VERSION,
             own_update: self.own_newest.as_deref().is_some_and(|new| version(new) > version(OWN_VERSION)),
@@ -222,7 +231,13 @@ impl Manager {
 
     /// Installs a version, or updates to it. None: the newest.
     pub fn install(&mut self, folder: &str, wanted: Option<&str>) -> Result<()> {
-        let (place, info) = self.to_change(folder)?;
+        self.to_change(folder)?;
+        self.fetch(folder, wanted, true)
+    }
+
+    fn fetch(&mut self, folder: &str, wanted: Option<&str>, only_closed: bool) -> Result<()> {
+        let info = catalog::find(folder).ok_or("That is not one of our mods.")?;
+        let place = self.place()?;
         let checked = self.saved.checked.get(folder).cloned().unwrap_or_default();
         let newest = checked.releases.iter().find(|r| !r.prerelease);
         let release = match wanted {
@@ -230,7 +245,7 @@ impl Manager {
             None => newest,
         }.ok_or_else(|| format!("{} has no release to install yet.", info.name))?;
         let zip = self.source.download(&release.url, &release.sha256)?;
-        self.closed()?; // the game may have been started during the download
+        if only_closed { self.closed()?; } // the game may have been started during the download
         place.install(info, &release.version, &zip)?;
         let older = newest.is_some_and(|n| version(&n.version) > version(&release.version));
         self.saved.mods.entry(folder.into()).or_default().held = older;
@@ -244,12 +259,14 @@ impl Manager {
         self.save()
     }
 
-    /// Turning on a mod that isn't there yet installs its newest version.
+    /// Turning on a mod that isn't there yet installs its newest version. This works while Icarus
+    /// runs, because UE4SS only looks for mods when the game starts: the change waits for a restart.
     pub fn set_on(&mut self, folder: &str, on: bool) -> Result<()> {
-        let (place, info) = self.to_change(folder)?;
+        let info = catalog::find(folder).ok_or("That is not one of our mods.")?;
+        let place = self.place()?;
         match place.folder(info) {
             Some(there) => switch::set(&place.mods(), there, on),
-            None if on => self.install(folder, None),
+            None if on => self.fetch(folder, None, false),
             None => Ok(()),
         }
     }

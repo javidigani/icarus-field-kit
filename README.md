@@ -13,17 +13,18 @@ If you had the version from the zip, run the setup file and then delete the fold
 
 ## What it does
 
+- Welcomes you the first time with what the mods are for.
 - Searches for Icarus the first time, and asks you to confirm the folder or choose it yourself.
 - Updates itself whenever it opens, from this repo's newest release.
 - Groups the mods that work well together.
 - Installs UE4SS 4.0.0 if no mod loader is there.
 - Checks each mod's GitHub releases when it opens, and when you press **Check for updates**.
 - Shows what each mod does in a simulation you can try before you turn it on. It works offline.
-- Turns single mods on and off. The first time you turn one on, it is installed.
+- Turns single mods on and off. The first time you turn one on, it is installed. This also works while Icarus runs. Restart the game after making changes.
 - Updates mods by itself or by hand, for all mods or per mod. By itself means whenever the manager opens, checks for updates or starts the game, while Icarus is closed. Copies you installed by hand are updated too, and kept as a backup.
 - Goes back to an earlier version, with the saved files from then or the ones you have now.
 
-It changes files only while Icarus is closed, and only our mods' folders, their saved files and their lines in `mods.txt`. It leaves other mods and an existing UE4SS alone.
+It updates mods and changes versions only while Icarus is closed. It only changes our mods' folders, their saved files and their lines in `mods.txt`. It leaves other mods and an existing UE4SS alone.
 
 ## Where things are
 
