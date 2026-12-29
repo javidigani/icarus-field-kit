@@ -35,7 +35,7 @@ impl Manager {
                 (note, problems) = self.update_unless_running();
             }
             "confirm" => self.choose(std::path::Path::new(args["path"].as_str().unwrap_or("")))?,
-            "welcomed" => self.welcomed()?,
+            "seen" => self.seen()?,
             "open" => self.open(args["url"].as_str().unwrap_or(""))?,
             "install_ue4ss" => self.install_ue4ss()?,
             _ => return Err(format!("Unknown command {name}")),

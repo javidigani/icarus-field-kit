@@ -13,7 +13,7 @@ If you had the version from the zip, run the setup file and then delete the fold
 
 ## What it does
 
-- Welcomes you the first time with what the mods are for.
+- Welcomes you the first time with what the mods are for, and shows what changed after each update of the manager.
 - Searches for Icarus the first time, and asks you to confirm the folder or choose it yourself.
 - Updates itself whenever it opens, from this repo's newest release.
 - Groups the mods that work well together.
@@ -45,7 +45,7 @@ GitHub adds the SHA-256 checksum itself. A download that doesn't match it is not
 
 ## Releasing the manager
 
-1. Raise `version` in `Cargo.toml` and merge that to main. Versions are major.minor.revision: major when something players have stops working, minor for new features, revision for fixes only.
+1. Raise `version` in `Cargo.toml`, replace the text in `RELEASE_NOTES.md`, and merge that to main. The app shows those notes once after the update, so keep them to a few short points about what players notice. Leave out checksums, install steps and test results. Versions are major.minor.revision: major when something players have stops working, minor for new features, revision for fixes only.
 2. On GitHub, open **Actions > Release** and press **Run workflow**. It builds the installer and the zip and makes a draft release. Copies update themselves from the zip, installed ones too, so a release always needs both.
 3. Open the draft under **Releases** and publish it. Copies that are already out there update themselves the next time they open.
 

@@ -460,15 +460,31 @@ fn turns_mods_on_and_off_while_the_game_runs() {
 }
 
 #[test]
-fn welcomes_new_players_once() {
+fn welcomes_new_players_and_shows_news_after_an_update() {
     let w = World::new();
-    let start = || Manager::new(&w.root.join("home"), Source::Folder(w.root.join("releases"))).with_running(|| Ok(false));
-    assert!(start().view().welcome && start().view().welcome, "until they have read it");
-    start().welcomed().unwrap();
-    assert!(!start().view().welcome);
-    // Settings from a version without the welcome.
-    let old = World::new();
-    fs::create_dir_all(old.root.join("home")).unwrap();
-    fs::write(old.root.join("home/settings.json"), serde_json::json!({ "confirmed": old.root.join("Icarus") }).to_string()).unwrap();
-    assert!(!Manager::new(&old.root.join("home"), Source::GitHub).view().welcome);
+    let open = || {
+        let m = Manager::new(&w.root.join("home"), Source::Folder(w.root.join("releases"))).with_running(|| Ok(false));
+        let v = m.view();
+        (m, v.welcome, v.news.is_some())
+    };
+    let settings = |json: serde_json::Value| fs::write(w.root.join("home/settings.json"), json.to_string()).unwrap();
+    assert!(matches!(open(), (_, true, false)));
+    let mut m = open().0;
+    m.seen().unwrap();
+    assert!(!m.view().welcome && m.view().news.is_none());
+    assert!(matches!(open(), (_, false, false)), "only once");
+    // Updated from the version before, and from one that didn't keep what was seen.
+    settings(serde_json::json!({ "seen": "0.9.0" }));
+    assert!(matches!(open(), (_, false, true)));
+    settings(serde_json::json!({ "confirmed": w.root.join("Icarus") }));
+    assert!(matches!(open(), (_, false, true)));
+    settings(serde_json::json!({ "seen": "99.0.0" }));
+    assert!(matches!(open(), (_, false, false)), "not after going back");
+}
+
+#[test]
+fn the_release_notes_are_for_this_version_and_short() {
+    let notes = include_str!("../../RELEASE_NOTES.md");
+    assert_eq!(notes.lines().next().unwrap().trim(), format!("# {}", env!("CARGO_PKG_VERSION")));
+    assert!(notes.len() < 700, "players read these in a pop-up");
 }

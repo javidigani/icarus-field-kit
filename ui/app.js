@@ -215,10 +215,22 @@ function back(m, b) {
     el("div", { className: "foot" }, el("button", { onclick: () => more(m.folder) }, "Not now")));
 }
 
-// Once, the first time the manager opens. Closing it in any way counts as read.
+// Shows something once. Closing it in any way counts as read.
+function once(...content) {
+  show(...content);
+  $("dialog").addEventListener("close", () => window.__TAURI__.core.invoke("call", { name: "seen", args: {} }).catch(() => {}), { once: true });
+}
+
+// After an update of the manager.
+function news(notes) {
+  once(el("h2", {}, "What's new in " + view.own_version), markdown(notes),
+    el("div", { className: "foot" }, el("span"), el("button", { className: "main", autofocus: true, onclick: close }, "Got it")));
+}
+
+// The first time the manager opens.
 function welcome() {
   const point = (name, text) => el("li", {}, el("strong", {}, name + ": "), text);
-  show(el("h2", {}, "Welcome to Icarus Vanilla+"),
+  once(el("h2", {}, "Welcome to Icarus Vanilla+"),
     el("div", { className: "welcome" },
       el("p", { className: "lead" }, "For players who love Icarus but can't play it every day."),
       el("p", {}, "These mods don't play the game for you. They get you back into it faster: find your way, pick up where you left off, and find your things."),
@@ -227,7 +239,6 @@ function welcome() {
         point("Your choice", "turn any mod on or off, just restart Icarus after making changes.")),
       el("small", {}, "All Vanilla+ mods are designed to work together. You can use mods from other places alongside them at your own risk. We don't test or support those, since many include game-breaking experiences that don't fit Vanilla+."),
       el("button", { className: "main", autofocus: true, onclick: close }, "Choose my mods")));
-  $("dialog").addEventListener("close", () => run("welcomed", {}, "Saving…"), { once: true });
 }
 
 $("folder").onclick = chooseFolder;
@@ -239,6 +250,7 @@ $("auto-all").onchange = e => run("set_auto_all", { auto: e.target.checked }, e.
   await run("view", {}, "Looking for Icarus…");
   await run("update_self", {}, "Checking for a newer version of the manager…");
   if (view?.welcome) welcome();
+  else if (view?.news) news(view.news);
   if (!view?.icarus) return;
   const said = message; // that the manager updated itself, or why it could not
   await run("check", {}, "Checking for updates…");

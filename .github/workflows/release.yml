@@ -29,6 +29,9 @@ jobs:
           # Always the same name, so that releases/latest/download/IcarusVanillaPlus-Setup.exe is the newest one.
           cp target/release/bundle/nsis/*-setup.exe IcarusVanillaPlus-Setup.exe
           (cd out && 7z a -tzip "../IcarusVanillaPlus-v$version.zip" .)
+          # The app shows the same notes after an update, without the line about installing.
+          tail -n +2 RELEASE_NOTES.md > notes.md
+          printf '\n%s\n' "**New here?** Run IcarusVanillaPlus-Setup.exe, then open Icarus Vanilla+ Mod Manager from the Start menu. The zip holds the same app without an installer." >> notes.md
           gh release create "v$version" IcarusVanillaPlus-Setup.exe "IcarusVanillaPlus-v$version.zip" --draft --target "$GITHUB_SHA" \
             --title "Icarus Vanilla+ Mod Manager $version" \
-            --notes "Run IcarusVanillaPlus-Setup.exe, then open Icarus Vanilla+ Mod Manager from the Start menu. From then on, it updates itself when it opens. The zip holds the same app without an installer."
+            --notes-file notes.md

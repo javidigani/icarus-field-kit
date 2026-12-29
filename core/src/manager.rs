@@ -19,8 +19,8 @@ struct Saved {
     /// Only a folder that the player confirmed.
     #[serde(rename = "confirmed")]
     icarus: Option<PathBuf>,
-    /// The player has seen the welcome.
-    welcomed: bool,
+    /// The version whose welcome or release notes the player has closed.
+    seen: Option<String>,
     auto: bool,
     mods: BTreeMap<String, Choice>,
     checked: BTreeMap<String, Checked>,
@@ -46,6 +46,8 @@ pub struct View {
     pub icarus: Option<PathBuf>,
     /// The first time: show the welcome.
     pub welcome: bool,
+    /// The first time after an update: this version's release notes.
+    pub news: Option<&'static str>,
     /// Until a folder is confirmed: where Icarus seems to be.
     pub found: Vec<PathBuf>,
     pub own_version: &'static str,
@@ -85,6 +87,13 @@ pub struct Manager {
     saved: Saved,
     running: fn() -> Result<bool>,
     own_newest: Option<String>,
+    is_new: bool,
+}
+
+/// This version's release notes, without the heading that names the version.
+fn notes() -> &'static str {
+    let text = include_str!("../../RELEASE_NOTES.md");
+    text.split_once('\n').map_or("", |(_, notes)| notes.trim())
 }
 
 impl Manager {
@@ -92,9 +101,9 @@ impl Manager {
     pub fn new(home: &Path, source: Source) -> Self {
         let file = home.join("settings.json");
         let saved = fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        let mut me = Self { file, source, saved, running: game::running, own_newest: None };
-        // Players from before there was a welcome know the manager already.
-        me.saved.welcomed |= me.saved.icarus.is_some();
+        let mut me = Self { file, source, saved, running: game::running, own_newest: None, is_new: false };
+        // Versions before 1.2.0 didn't keep `seen`, but those players know the manager already.
+        me.is_new = me.saved.seen.is_none() && me.saved.icarus.is_none();
         // The player may have moved the game since. Then it is searched and confirmed again.
         if !me.saved.icarus.as_deref().is_some_and(game::is_icarus) { me.saved.icarus = None; }
         me
@@ -120,7 +129,12 @@ impl Manager {
         }
     }
 
-    pub fn welcomed(&mut self) -> Result<()> { self.saved.welcomed = true; self.save() }
+    /// The player closed the welcome or the release notes.
+    pub fn seen(&mut self) -> Result<()> {
+        self.is_new = false;
+        self.saved.seen = Some(OWN_VERSION.into());
+        self.save()
+    }
 
     /// Uses the Icarus folder that the player confirmed or picked.
     pub fn choose(&mut self, folder: &Path) -> Result<()> {
@@ -171,7 +185,8 @@ impl Manager {
         let place = self.place().ok();
         View {
             icarus: self.saved.icarus.clone(),
-            welcome: !self.saved.welcomed,
+            welcome: self.is_new,
+            news: (!self.is_new && self.saved.seen.as_deref().and_then(version) < version(OWN_VERSION)).then(notes),
             found: if self.saved.icarus.is_none() { self.search() } else { Vec::new() },
             own_version: OWN_VERSION,
             own_update: self.own_newest.as_deref().is_some_and(|new| version(new) > version(OWN_VERSION)),

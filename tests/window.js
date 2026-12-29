@@ -168,6 +168,12 @@ async function openInChromium() {
   assert.equal(await page.evaluate(() => { scrollTo(0, 9999); return scrollY; }), 0, "only the list scrolls, not the window");
   await shot("7-icon-bar");
 
+  const latest = fs.readFileSync(path.join(__dirname, "../RELEASE_NOTES.md"), "utf8").replace(/^.*\n/, "");
+  await page.evaluate(text => news(text), latest);
+  assert.equal(await dialog.locator(".markdown li").count(), latest.match(/^- /gm).length);
+  await shot("9-news");
+  await button(dialog, "Got it").click();
+
   await page.setViewportSize({ width: 760, height: 520 });
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scrolling");
   await shot("6-small-window");

@@ -86,6 +86,7 @@ dialog h3 { font-size: 14px; margin: 20px 0 4px; text-transform: uppercase; lett
 dialog .row { display: flex; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--line); }
 dialog .row > div { flex: 1; min-width: 0; }
 dialog small { color: var(--dim); display: block; font-size: 13px; }
+#dialog > h2 + .markdown { margin-top: 0; padding-top: 0; border: 0; color: var(--text); font-size: 15px; }
 .welcome { display: grid; gap: 14px; line-height: 1.5; }
 .welcome .lead { font: 700 18px/1.35 Oxanium, sans-serif; color: #fff; }
 .welcome ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
