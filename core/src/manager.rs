@@ -173,8 +173,9 @@ impl Manager {
     fn view_mod(&self, info: &ModInfo, place: Option<&Place>) -> ModView {
         let choice = self.saved.mods.get(info.folder).cloned().unwrap_or_default();
         let checked = self.saved.checked.get(info.folder).cloned().unwrap_or_default();
-        let marker = place.and_then(|p| p.marker(info.folder));
-        let there = place.is_some_and(|p| p.installed(info.folder));
+        let folder = place.and_then(|p| p.folder(info));
+        let there = folder.is_some();
+        let marker = place.zip(folder).and_then(|(p, f)| p.marker(f));
         let newest = checked.releases.iter().find(|r| !r.prerelease).map(|r| r.version.clone());
         let current = marker.map(|m| m.version);
         let update = there && match (&current, &newest) {
@@ -186,12 +187,12 @@ impl Manager {
             info: info.clone(),
             state: if !there { "none" } else if current.is_some() { "managed" } else { "hand" },
             version: current.filter(|_| there),
-            on: there && place.is_some_and(|p| switch::is_on(&p.mods(), info.folder)),
+            on: place.zip(folder).is_some_and(|(p, f)| switch::is_on(&p.mods(), f)),
             newest, update,
             auto: choice.auto,
             held: choice.held,
             releases: checked.releases,
-            backups: place.map(|p| p.backups(info.folder)).unwrap_or_default(),
+            backups: place.map(|p| p.backups(info)).unwrap_or_default(),
             error: checked.error,
         }
     }
@@ -220,27 +221,28 @@ impl Manager {
         }.ok_or_else(|| format!("{} has no release to install yet.", info.name))?;
         let zip = self.source.download(&release.url, &release.sha256)?;
         self.closed()?; // the game may have been started during the download
-        place.install(folder, &release.version, &zip)?;
+        place.install(info, &release.version, &zip)?;
         let older = newest.is_some_and(|n| version(&n.version) > version(&release.version));
         self.saved.mods.entry(folder.into()).or_default().held = older;
         self.save()
     }
 
     pub fn go_back(&mut self, folder: &str, id: &str, data: Data) -> Result<()> {
-        let (place, _) = self.to_change(folder)?;
-        place.go_back(folder, id, data)?;
+        let (place, info) = self.to_change(folder)?;
+        place.go_back(info, id, data)?;
         self.saved.mods.entry(folder.into()).or_default().held = true;
         self.save()
     }
 
     pub fn remove(&mut self, folder: &str) -> Result<()> {
-        self.to_change(folder)?.0.remove(folder)
+        let (place, info) = self.to_change(folder)?;
+        place.remove(info)
     }
 
     pub fn set_on(&mut self, folder: &str, on: bool) -> Result<()> {
-        let (place, _) = self.to_change(folder)?;
-        if !place.installed(folder) { return Err("That mod is not installed.".into()); }
-        switch::set(&place.mods(), folder, on)
+        let (place, info) = self.to_change(folder)?;
+        let there = place.folder(info).ok_or("That mod is not installed.")?;
+        switch::set(&place.mods(), there, on)
     }
 
     pub fn set_auto_all(&mut self, auto: bool) -> Result<()> { self.saved.auto = auto; self.save() }

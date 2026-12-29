@@ -306,3 +306,52 @@ fn updates_itself() {
     assert!(manager_core::own::clean_up(&exe));
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
 }
+
+#[test]
+fn moves_a_mod_from_its_old_name_and_back() {
+    use manager_core::{catalog::ModInfo, install::Place};
+    let info = ModInfo { folder: "New_Box", old_folder: "OldBox", repo: "", name: "", about: "", key: "", server: false, simulation: "" };
+    let w = World::new();
+    let place = Place { ue4ss: w.mods().parent().unwrap().into() };
+    let new = zip(&[("New_Box/Scripts/main.lua", "new code"), ("New_Box/enabled.txt", "")]);
+    let list = "OldBox : 1\nKeybinds : 1\n";
+    w.write("mods.txt", list);
+    w.write("OldBox/Scripts/main.lua", "old code");
+    w.write("OldBox/boxes_A.txt", "in folder");
+    w.write("OldBox_boxes_B.txt", "beside");
+    w.write("OldBox_settings.txt", "old settings");
+    w.write("New_Box_settings.txt", "new settings");
+    w.write("OldBoxTest/Scripts/main.lua", "another mod");
+    assert_eq!(place.folder(&info), Some("OldBox"));
+
+    place.install(&info, "1.0.0", &new).unwrap();
+    assert_eq!(place.folder(&info), Some("New_Box"));
+    assert!(!w.mods().join("OldBox").exists());
+    assert_eq!(w.read("New_Box/Scripts/main.lua"), "new code");
+    assert_eq!(w.read("New_Box/boxes_A.txt"), "in folder");
+    assert_eq!(w.read("New_Box_boxes_B.txt"), "beside");
+    assert_eq!(w.read("New_Box_settings.txt"), "new settings");
+    assert!(!w.mods().join("OldBox_boxes_B.txt").exists() && !w.mods().join("OldBox_settings.txt").exists());
+    assert_eq!(w.read("mods.txt"), "OldBox : 0\nKeybinds : 1\n");
+    assert!(switch::is_on(&w.mods(), "New_Box") && !switch::is_on(&w.mods(), "OldBox"));
+    assert_eq!(w.read("OldBoxTest/Scripts/main.lua"), "another mod");
+
+    // Back to the old copy, with what was written since. Its code looks under the old name.
+    w.write("New_Box_boxes_B.txt", "changed since");
+    let id = place.backups(&info)[0].id.clone();
+    place.go_back(&info, &id, Data::Keep).unwrap();
+    assert_eq!(place.folder(&info), Some("OldBox"));
+    assert!(!w.mods().join("New_Box").exists());
+    assert_eq!(w.read("OldBox/Scripts/main.lua"), "old code");
+    assert_eq!(w.read("OldBox_boxes_B.txt"), "changed since");
+    assert!(switch::is_on(&w.mods(), "OldBox"));
+    place.go_back(&info, &id, Data::Then).unwrap();
+    assert_eq!(w.read("OldBox_boxes_B.txt"), "beside");
+    assert_eq!(w.read("OldBox_settings.txt"), "old settings");
+
+    // Both names at once, switched off: one copy is left, and it stays off.
+    w.write("New_Box/Scripts/main.lua", "by hand");
+    switch::set(&w.mods(), "OldBox", false).unwrap();
+    place.install(&info, "1.0.0", &new).unwrap();
+    assert!(!w.mods().join("OldBox").exists() && !switch::is_on(&w.mods(), "New_Box"));
+}
