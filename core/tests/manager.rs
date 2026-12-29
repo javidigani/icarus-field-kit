@@ -103,7 +103,7 @@ fn going_back_can_keep_or_restore_saved_files() {
     assert!(!w.mods().join(format!("{BOX}_boxes_B.txt")).exists());
     // The newer labels are still in a backup.
     let b = the_box(&m).backups;
-    let kept = w.mods().parent().unwrap().join("IcarusModManager/backups").join(BOX).join(&b[0].id).join("kept");
+    let kept = w.mods().parent().unwrap().join("IcarusVanillaPlus/backups").join(BOX).join(&b[0].id).join("kept");
     assert_eq!(fs::read_to_string(kept.join(format!("{BOX}_boxes_A.txt"))).unwrap(), "new labels");
     m.set_auto(BOX, None).unwrap();
     assert_eq!(m.auto_update().0, ["Box Sorting"]);

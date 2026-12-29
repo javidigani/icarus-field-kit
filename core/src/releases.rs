@@ -70,7 +70,7 @@ fn agent() -> ureq::Agent {
         .timeout_global(Some(Duration::from_secs(120)))
         .timeout_connect(Some(Duration::from_secs(10)))
         .https_only(true)
-        .user_agent("icarus-mod-manager")
+        .user_agent("icarus-vanilla-plus-mod-manager")
         .tls_config(ureq::tls::TlsConfig::builder()
             .provider(ureq::tls::TlsProvider::NativeTls)
             .root_certs(ureq::tls::RootCerts::PlatformVerifier)

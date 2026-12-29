@@ -3,7 +3,7 @@
 //!
 //! ue4ss/Mods/<Folder>/mod-manager.json   which version is installed, and which files came with it
 //! ue4ss/Mods/<Folder>_*                  files the mod saves beside its folder
-//! ue4ss/IcarusModManager/backups/<Folder>/<id>/{info.json, mod/, kept/}
+//! ue4ss/IcarusVanillaPlus/backups/<Folder>/<id>/{info.json, mod/, kept/}
 use crate::{switch, why, Result};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -46,7 +46,7 @@ pub struct Place { pub ue4ss: PathBuf }
 
 impl Place {
     pub fn mods(&self) -> PathBuf { self.ue4ss.join("Mods") }
-    fn own(&self) -> PathBuf { self.ue4ss.join("IcarusModManager") }
+    fn own(&self) -> PathBuf { self.ue4ss.join("IcarusVanillaPlus") }
     fn backups_of(&self, folder: &str) -> PathBuf { self.own().join("backups").join(folder) }
 
     pub fn installed(&self, folder: &str) -> bool { self.mods().join(folder).join("Scripts").is_dir() }

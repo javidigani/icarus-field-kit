@@ -1,4 +1,4 @@
-# Icarus Mod Manager
+# Icarus Vanilla Plus Mod Manager
 
 A small Windows app for the Steam game **Icarus** that installs, updates and switches our [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) mods.
 
@@ -17,8 +17,8 @@ It changes files only while Icarus is closed, and only our mods' folders, their 
 | Path | What it is |
 | --- | --- |
 | `ue4ss\Mods\<Mod>\mod-manager.json` | The installed version and the files that came with it |
-| `ue4ss\IcarusModManager\backups` | Copies from before each change: the last 5 per mod, and every copy that was installed by hand |
-| `%LOCALAPPDATA%\io.github.javidigani.icarus-mod-manager` | The manager's own settings |
+| `ue4ss\IcarusVanillaPlus\backups` | Copies from before each change: the last 5 per mod, and every copy that was installed by hand |
+| `%LOCALAPPDATA%\io.github.javidigani.icarus-vanilla-plus-mod-manager` | The manager's own settings |
 
 ## What a mod's release needs
 
@@ -38,10 +38,10 @@ cargo build -p manager-core --example bridge
 node tests/window.js kit shots                   # needs Playwright
 
 rustup target add x86_64-pc-windows-gnu          # on Linux, with mingw-w64
-cargo build --release -p icarus-mod-manager --target x86_64-pc-windows-gnu
+cargo build --release -p icarus-vanilla-plus-mod-manager --target x86_64-pc-windows-gnu
 ```
 
-Ship `WebView2Loader.dll` next to the exe. `icarus-mod-manager.exe --test <test kit>` works on the kit's pretend Icarus folder and pretend releases.
+Ship `WebView2Loader.dll` next to the exe. `icarus-vanilla-plus-mod-manager.exe --test <test kit>` works on the kit's pretend Icarus folder and pretend releases.
 
 | Folder | What it does |
 | --- | --- |
