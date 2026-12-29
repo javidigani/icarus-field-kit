@@ -1,8 +1,8 @@
 // Shows Markdown, such as release notes, as formatted text. The marked library only reads it here:
 // every piece goes into the page through el(), so nothing from outside ever runs as HTML.
-const readHtml = html => new DOMParser().parseFromString(html, "text/html").body.textContent;
 // "&amp;" and the like stand for one character each.
-const plain = text => text.replace(/&(#\d+|#x[\da-f]+|\w+);/gi, readHtml);
+const plain = text => text.replace(/&(#\d+|#x[\da-f]+|\w+);/gi, one => new DOMParser().parseFromString(one, "text/html").body.textContent);
+const withoutTags = html => plain(html.replace(/<!--[\s\S]*?-->|<\/?[a-z][^>]*>/gi, ""));
 
 function link(href, title, ...content) {
   if (!/^https:\/\//i.test(href)) return el("span", {}, ...content);
@@ -38,7 +38,7 @@ function node(t) {
     }
     case "html": {
       if (/^<br\s*\/?>$/i.test(t.text.trim())) return [el("br")];
-      const text = readHtml(t.text).trim();
+      const text = withoutTags(t.text).trim();
       return text ? [t.block ? el("p", {}, text) : text] : [];
     }
     case "text": case "escape": return inside();
