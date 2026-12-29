@@ -63,7 +63,7 @@ def main():
         z.extractall(win64)
     with zipfile.ZipFile(io.BytesIO(branch_zip(repos / "box-sorting", *OLD_BOX))) as z:
         z.extractall(win64 / "ue4ss/Mods")
-    (win64 / "ue4ss/Mods/IcarusDumpBox/boxes_TEST.txt").write_text("made-up labels\n")
+    (win64 / "ue4ss/Mods/IcarusDumpBox/boxes_TEST.txt").write_bytes(b"made-up labels\n")
 
 
 main()
