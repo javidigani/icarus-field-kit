@@ -17,16 +17,18 @@ jobs:
       - name: Test
         run: cargo test -p manager-core
       - name: Build
-        run: cargo build --release -p icarus-vanilla-plus-mod-manager
+        run: npx -y @tauri-apps/cli@2 build --bundles nsis
       - name: Make the draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           mkdir out
-          cp target/release/icarus-vanilla-plus-mod-manager.exe "out/Icarus Vanilla+ Mod Manager.exe"
-          cp LICENSE ui/fonts/*-LICENSE.txt out/
+          cp "target/release/Icarus Vanilla+ Mod Manager.exe" out/
+          cp LICENSE ui/fonts/*-LICENSE.txt ui/lib/*-LICENSE.txt out/
+          # Always the same name, so that releases/latest/download/IcarusVanillaPlus-Setup.exe is the newest one.
+          cp target/release/bundle/nsis/*-setup.exe IcarusVanillaPlus-Setup.exe
           (cd out && 7z a -tzip "../IcarusVanillaPlus-v$version.zip" .)
-          gh release create "v$version" "IcarusVanillaPlus-v$version.zip" --draft --target "$GITHUB_SHA" \
+          gh release create "v$version" IcarusVanillaPlus-Setup.exe "IcarusVanillaPlus-v$version.zip" --draft --target "$GITHUB_SHA" \
             --title "Icarus Vanilla+ Mod Manager $version" \
-            --notes "Unzip it into a folder of its own and open Icarus Vanilla+ Mod Manager.exe. From then on, it updates itself when it opens."
+            --notes "Run IcarusVanillaPlus-Setup.exe, then open Icarus Vanilla+ Mod Manager from the Start menu. From then on, it updates itself when it opens. The zip holds the same app without an installer."

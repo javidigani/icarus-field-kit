@@ -21,6 +21,25 @@ MODS = {
 # The last box sorting under its old folder name, for the copy that was installed by hand.
 OLD_BOX = ("953e2dd37ce3ab0382fb8d6fb0e3a860b18c3043", "IcarusDumpBox")
 
+# Made-up release notes, with the Markdown that real ones use.
+NOTES = """A pretend release for **labels** &amp; lists.
+
+## What changed
+
+- One thing
+- Another thing, see the [README](https://github.com/javidigani/icarus-vanilla-plus-mod-manager#readme)
+
+Extract it into `Mods\\`.<!-- not shown --><img src="x" onerror="alert(1)">
+
+| File | Size |
+| --- | --- |
+| a.zip | 1 KB |
+
+```
+0123  a.zip
+```
+"""
+
 
 def branch_zip(repo, branch, folder):
     return subprocess.run(["git", "-C", str(repo), "archive", "--format=zip", branch, folder, "LICENSE"],
@@ -46,7 +65,7 @@ def main():
         for version in ("0.2.0", "0.1.0"):
             data, file = branch_zip(repos / name, branch, folder), f"{folder}-v{version}.zip"
             (releases / file).write_bytes(data)
-            listed.append({"tag_name": f"v{version}", "published_at": "2026-12-29T00:00:00Z", "body": "Test release.",
+            listed.append({"tag_name": f"v{version}", "published_at": "2026-12-29T00:00:00Z", "body": NOTES,
                            "assets": [{"name": file, "browser_download_url": file,
                                        "digest": "sha256:" + hashlib.sha256(data).hexdigest()}]})
         (releases / f"icarus-vanilla-plus-{name}.json").write_text(json.dumps(listed, indent=1))
