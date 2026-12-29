@@ -22,6 +22,18 @@ async fn call(state: tauri::State<'_, Shared>, name: String, args: Value) -> Res
     }).await.map_err(|e| e.to_string())?
 }
 
+/// A mod's simulation, by folder name. It gets its own address and rules, so it can run its own
+/// scripts but can't load anything, reach the network or call into the app.
+fn simulation(path: &str) -> tauri::http::Response<&'static [u8]> {
+    let page = manager_core::catalog::find(path.trim_matches('/')).map(|m| m.simulation);
+    tauri::http::Response::builder()
+        .status(if page.is_some() { 200 } else { 404 })
+        .header("Content-Type", "text/html; charset=utf-8")
+        .header("Content-Security-Policy", include_str!("../simulation-csp.txt").trim())
+        .body(page.unwrap_or_default().as_bytes())
+        .unwrap()
+}
+
 fn main() {
     let mut args = std::env::args_os().skip(1);
     let test = args.next().filter(|a| a == "--test").and_then(|_| args.next()).map(PathBuf::from);
@@ -29,6 +41,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(window) = app.get_webview_window("main") { let _ = window.set_focus(); }
         }))
+        .register_uri_scheme_protocol("sim", |_, request| simulation(request.uri().path()))
         .setup(move |app| {
             let manager = match test {
                 Some(dir) => {

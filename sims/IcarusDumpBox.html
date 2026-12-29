@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Box sorting simulation</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600&display=swap">
+<style>
+:root{color-scheme:dark;--sage:#a4b388;--amber:#fcb826;--ink:#e6e7d0;--mute:#b0b19b;--back:#151514;--slot:#282826;--line:#4a4b42}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;color:var(--ink);font:16px/1.45 "Chakra Petch",system-ui,sans-serif;overflow-x:clip;
+ background:#5b3c25 repeating-linear-gradient(0deg,#0000 0 92px,#2e1c10 92px 96px,#ffffff0a 96px 98px);min-height:100vh}
+main{max-width:1240px;margin:auto;padding:26px max(16px,2vw) 40px}
+header{display:flex;flex-wrap:wrap;gap:14px 28px;align-items:end;justify-content:space-between;margin-bottom:20px;background:#3a2415;padding:18px 20px}
+h1{font-size:34px;line-height:1.05;margin:0 0 6px;font-weight:600;color:#fff}
+header p{margin:0;max-width:62ch;color:#f0e6da}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.act{min-height:44px;padding:8px 16px;background:#30302e;border:1px solid #6a6c5c;color:var(--ink);font-weight:600}
+.act.go{background:var(--amber);border-color:var(--amber);color:#17140d}
+.act:hover{filter:brightness(1.15)}.act:disabled{opacity:.5;cursor:default}
+.tools{display:flex;flex-wrap:wrap;gap:8px}
+#room{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:stretch}
+.box{background:var(--back);border:1px solid #3a3b33;box-shadow:0 10px 24px #0006;display:flex;flex-direction:column;transition:opacity .25s}
+.box.shut{opacity:.55}.box.target{outline:3px solid var(--amber)}
+.bar{background:var(--sage);color:#14130e;font-weight:600;padding:9px 14px 6px;display:flex;justify-content:space-between;clip-path:polygon(0 0,58% 0,61% 9px,100% 9px,100% 100%,0 100%)}
+.bar span:last-child{padding-top:3px}
+.in{padding:14px;display:flex;flex-direction:column;flex:1}
+.lab{font-size:14px;color:var(--mute);margin-bottom:5px}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.seg button{min-height:44px;padding:4px;font-size:14px;line-height:1.15;font-weight:600;background:#30302e;border:1px solid #5a5c4e;color:#c9cbb2}
+.seg button[aria-pressed=true]{background:var(--amber);border-color:var(--amber);color:#17140d}
+.mid{padding:12px 0;min-height:128px;flex:1}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+label{display:flex;align-items:center;gap:10px;min-height:32px;cursor:pointer}
+input{width:20px;height:20px;accent-color:var(--amber);flex:none}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.chip{display:inline-flex;align-items:center;gap:4px;background:#30302e;border:1px solid #5a5c4e;font-size:15px;padding-left:4px}
+.chip svg{width:26px}.chip button{border:0;background:none;color:var(--amber);font-size:20px;min-width:32px;min-height:34px}
+.grid{display:grid;grid-template-columns:repeat(6,1fr);gap:5px}
+.slot{aspect-ratio:1;padding:0;background:var(--slot);border:1px solid var(--line);position:relative}
+.slot svg{width:78%;display:block;margin:2% auto 0;pointer-events:none}
+.slot b{position:absolute;right:4px;bottom:0;font-size:15px;font-weight:600;color:#fff;text-shadow:0 1px 3px #000}
+.slot.full:hover,.slot.sel{border-color:var(--amber)}.slot.sel{box-shadow:inset 0 0 0 2px var(--amber)}
+.say{min-height:26px;margin-top:9px;font-size:15px;color:var(--mute)}
+.fly{position:fixed;z-index:9;pointer-events:none;margin:0;width:54px;height:54px}.fly svg{width:100%}
+.rules{margin-top:22px;background:#151514;padding:18px 20px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 28px}
+.rules h2{margin:0 0 3px;font-size:18px;font-weight:600;color:#fff}.rules p{margin:0;font-size:16px;color:#cfd0ba}
+#look{margin-bottom:20px;background:#3a2415}
+#scene{position:relative;height:250px;overflow:hidden;background:linear-gradient(#0000 66%,#23150b 66%,#3b2616)}
+#scene{background-color:#6b472c}
+#crates{position:absolute;inset:auto 0 22px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:end;margin:auto;transition:width .3s}
+#crates button{background:none;border:0;padding:0 5%;cursor:crosshair}#crates svg{width:100%;display:block}
+#crates .aim svg{filter:brightness(1.18)}
+#tag{position:absolute;width:max-content;pointer-events:none;background:#151514e8;border:1px solid var(--sage);padding:6px 14px;text-align:center;line-height:1.25;max-width:92%}
+#tag b{display:block;font-size:19px;font-weight:600;color:#fff;overflow-wrap:anywhere}#tag i{display:block;white-space:nowrap;font-style:normal;font-size:15px;color:var(--amber)}
+.walk{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:12px 20px}
+.bar input{font:inherit;color:inherit;width:58%;height:32px;margin:-6px 0 -3px -6px;padding:0 6px;background:#0000;border:1px dashed #14130e66}
+.bar input::placeholder{color:#3c4130;font-weight:400;opacity:1}.bar input:hover,.bar input:focus{background:#c3cfac;border-style:solid}
+.note{margin:0;background:#3a2415;padding:10px 20px;font-size:14px;color:#f0e6da}
+@media(max-width:1020px){#room{grid-template-columns:repeat(2,minmax(0,1fr))}.rules{grid-template-columns:1fr}}
+@media(max-width:640px){#scene{height:200px}#room{grid-template-columns:minmax(0,1fr)}h1{font-size:30px}.mid{min-height:0}}
+</style></head><body><main>
+<header><div><h1>Box sorting simulation</h1>
+<p>Press Close box and watch the input box empty itself. Drag stacks between boxes, or click a stack and then a box. Click a box's title to label it, or change its type. Point at a crate below to see what shows before you open it.</p></div>
+<div class="tools"><button class="act" id="fill">Fill the ore box completely</button><button class="act" id="empty">Empty all boxes</button><button class="act" id="undo">Undo</button><button class="act" id="reset">Start over</button></div></header>
+<section id="look"><div id="scene"><div id="crates"></div><div id="tag" hidden></div></div>
+<div class="walk"><button class="act" id="nearer">Step closer</button><button class="act" id="farther">Step back</button><span id="where" role="status"></span></div></section>
+<div id="room"></div>
+<section class="rules">
+<div><h2>Players write every label</h2><p>The mod never makes one up. A label stays when the box is empty or changes type. Outside, it shows only when you point at the box from close by, together with Input box or Sorted box.</p></div>
+<div><h2>Changing the type never moves items</h2><p>It only changes what the box does next. Closing the box right after switching it to Input moves nothing either.</p></div>
+<div><h2>What stays in the input box</h2><p>Items that no sorted box receives, and items whose sorted boxes are all full. No warning is shown for either.</p></div>
+<div><h2>Nothing is lost</h2><p id="total" aria-live="polite"></p></div>
+</section>
+<p class="note">Simulation with sample items and a 100-per-stack limit. Icons, fonts and box sizes are stand-ins for the game's own.</p>
+</main>
+<script>{
+const MAX=100,SLOTS=12;
+const ITEMS={
+ iron:['Iron Ore','<path d="M10 38L16 20L30 13L45 22L47 38L30 46Z" fill="#a47c67"/><path d="M16 20L30 27L45 22M30 27V46" stroke="#6d5043" stroke-width="2" fill="none"/>'],
+ copper:['Copper Ore','<path d="M10 38L16 20L30 13L45 22L47 38L30 46Z" fill="#5fa085"/><path d="M16 20L30 27L45 22M30 27V46" stroke="#3b6050" stroke-width="2" fill="none"/>'],
+ coal:['Coal','<path d="M10 38L16 20L30 13L45 22L47 38L30 46Z" fill="#5a5c66"/><path d="M16 20L30 27L45 22M30 27V46" stroke="#2c2d33" stroke-width="2" fill="none"/>'],
+ wood:['Wood','<rect x="8" y="21" width="40" height="15" rx="7" fill="#94613a"/><circle cx="42" cy="28.5" r="7" fill="#d0a570"/><circle cx="42" cy="28.5" r="3" fill="#a9794a"/>'],
+ fiber:['Fiber','<path d="M18 46Q20 24 12 12M28 46Q28 22 28 9M38 46Q36 24 45 12" stroke="#b4bf70" stroke-width="4" fill="none"/>'],
+ berry:['Berries','<circle cx="21" cy="33" r="10" fill="#b53c50"/><circle cx="36" cy="28" r="10" fill="#d04e63"/><path d="M29 19q4-8 12-7" stroke="#7aa854" stroke-width="3" fill="none"/>'],
+ leather:['Leather','<path d="M14 14Q28 20 43 13Q40 28 45 43Q28 38 12 44Q18 28 14 14Z" fill="#b57f50"/>']};
+const TYPES=[['normal','Normal container'],['input','Input box'],['sorted','Sorted box']];
+const esc=t=>t.replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const CRATE='<svg viewBox="0 0 104 62" aria-hidden="true"><path d="M4 18L14 4H90L100 18Z" fill="#c08a55"/><rect x="4" y="18" width="96" height="42" fill="#9a683b"/><path d="M4 32H100M4 46H100" stroke="#6f4726" stroke-width="2"/><path d="M18 18V60M86 18V60" stroke="#4a4038" stroke-width="7"/><rect x="45" y="14" width="14" height="13" fill="#3a332d"/></svg>';
+const svg=k=>`<svg viewBox="0 0 56 56" aria-hidden="true">${ITEMS[k][1]}</svg>`;
+const pack=a=>Array.from({length:SLOTS},(_,i)=>a[i]?{k:a[i][0],n:a[i][1]}:null);
+const box=(id,label,dist,type,a,takes=[])=>({id,label,dist,type,slots:pack(a),takes,rest:false,auto:true,fresh:false,say:''});
+const start=()=>[
+ box('loot','Your loot',0,'loot',[['copper',45],['fiber',60],['berry',25],['leather',14],['wood',70]]),
+ box('a','Drop-off',2,'input',[['iron',50],['wood',100],['berry',18],['coal',64],['leather',9],['iron',22]]),
+ box('b','',3,'normal',[['leather',12],['wood',40]]),
+ box('c','Ores',4,'sorted',[['iron',100],['iron',36],['coal',72]],['iron','copper','coal']),
+ box('d','Wood and fiber',6,'sorted',[['wood',100],['wood',64],['fiber',80]],['wood','fiber']),
+ box('e','Food',8,'sorted',[['berry',40]],['berry'])];
+let boxes=start(),sel=null,busy=false,past=[];
+const get=id=>boxes.find(b=>b.id===id),copy=()=>JSON.parse(JSON.stringify(boxes));
+const count=b=>b.slots.reduce((t,s)=>t+(s?s.n:0),0);
+const remember=()=>{past.push(copy());if(past.length>50)past.shift()};
+
+// Tops up matching stacks first, then uses empty slots. Returns how many went in.
+function put(b,k,n){let left=n;
+ for(const s of b.slots)if(s&&s.k===k&&left){const m=Math.min(MAX-s.n,left);s.n+=m;left-=m}
+ for(let i=0;i<SLOTS&&left;i++)if(!b.slots[i]){const m=Math.min(MAX,left);b.slots[i]={k,n:m};left-=m}
+ return n-left}
+function take(b,i,n){const s=b.slots[i];s.n-=n;if(!s.n)b.slots[i]=null}
+const learn=(b,k)=>{if(b.type==='sorted'&&!b.takes.includes(k))b.takes.push(k)};
+// Sorted boxes for an item: those that list it, nearest first, then those that take the rest.
+function homes(k){const s=boxes.filter(b=>b.type==='sorted').sort((x,y)=>x.dist-y.dist);
+ return [...s.filter(b=>b.takes.includes(k)),...s.filter(b=>b.rest&&!b.takes.includes(k))]}
+function setType(b,t){if(b.type===t)return;remember();b.type=t;b.fresh=t==='input';
+ if(t==='sorted')for(const s of b.slots)if(s)learn(b,s.k);
+ b.say='Type changed. Nothing moved.'}
+function move(from,i,to){const s=from.slots[i];if(!s||from===to)return;
+ remember();const k=s.k,m=put(to,k,s.n);
+ if(!m){past.pop();to.say='This box is full.';return}
+ take(from,i,m);learn(to,k);to.fresh=false;from.say='';to.say=''}
+
+const room=document.getElementById('room'),still=matchMedia('(prefers-reduced-motion:reduce)');
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const slotEl=(id,i)=>room.querySelector(`[data-b="${id}"] [data-i="${i}"]`);
+async function fly(k,a,z){if(still.matches||!a||!z)return;
+ const p=a.getBoundingClientRect(),q=z.getBoundingClientRect(),f=document.createElement('div');
+ f.className='fly';f.innerHTML=svg(k);f.style.left=p.left+'px';f.style.top=p.top+'px';document.body.append(f);
+ const dx=q.left-p.left,dy=q.top-p.top;
+ await f.animate([{transform:'none'},{transform:`translate(${dx/2}px,${dy/2-50}px) scale(1.25)`},{transform:`translate(${dx}px,${dy}px)`}],{duration:520,easing:'ease-in-out'}).finished;f.remove()}
+async function sort(b,closing){
+ if(busy)return;
+ if(closing&&b.fresh){b.fresh=false;b.say='Closed. Only the type changed, so nothing moved.';return draw()}
+ if(closing&&!b.auto){b.say='Closed. Sorting on close is off.';return draw()}
+ remember();busy=true;b.shut=closing;b.fresh=false;b.say='Sorting';draw();
+ let moved=0;
+ for(let i=0;i<SLOTS;i++){let any=false;
+  for(;b.slots[i];){const s=b.slots[i],k=s.k;let to=null,m=0;
+   for(const h of homes(k)){m=put(h,k,s.n);if(m){to=h;break}}
+   if(!to)break;
+   let z=to.slots.findIndex(x=>x&&x.k===k);to.slots.forEach((x,j)=>{if(x&&x.k===k)z=j});
+   const a=slotEl(b.id,i);const flight=fly(k,a,slotEl(to.id,z));take(b,i,m);any=true;await flight;draw();await wait(still.matches?0:90)}
+  if(any)moved++}
+ const left=b.slots.filter(Boolean).length;
+ busy=false;b.shut=false;b.say=`Last sort: ${moved} ${moved===1?'stack':'stacks'} moved, ${left} stayed`;draw()}
+
+function middle(b){
+ if(b.type==='loot')return `<p style="margin:0 0 10px">What you carried home. Drag stacks into any box.</p><button class="act" data-do="all">Put it all in the input box</button>`;
+ if(b.type==='input')return `<label><input type="checkbox" id="auto-${b.id}" data-do="auto" ${b.auto?'checked':''}>Sort when I close this box</label><div class="row"><button class="act go" data-do="close">Close box</button><button class="act" data-do="now">Sort now</button></div>`;
+ if(b.type==='sorted')return `<div class="lab">This box receives</div><div class="chips">${b.takes.map(k=>`<span class="chip">${svg(k)}${ITEMS[k][0]}<button data-do="drop" data-k="${k}" aria-label="Take ${ITEMS[k][0]} off the list">×</button></span>`).join('')||'<span class="lab">Nothing yet. Put an item in to add it.</span>'}</div><label><input type="checkbox" id="rest-${b.id}" data-do="rest" ${b.rest?'checked':''}>Catch-all for leftover items</label>`;
+ return ''}
+// Seen from outside: the tag shows only while pointing at a box from within reach.
+const REACH=3,$=id=>document.getElementById(id),placed=()=>boxes.filter(b=>b.type!=='loot');
+let aim='c',metres=2;
+$('crates').innerHTML=placed().map((b,i)=>`<button data-c="${b.id}" aria-label="Point at box ${i+1}">${CRATE}</button>`).join('');
+function wall(){
+ $('crates').style.width=Math.min(100,122-metres*11)+'%';
+ for(const c of $('crates').children)c.className=c.dataset.c===aim?'aim':'';
+ const b=aim&&get(aim),near=metres<=REACH,label=b?b.label.trim():'',type=b&&b.type!=='normal'?TYPES.find(t=>t[0]===b.type)[1]:'';
+ const tag=$('tag'),show=near&&(label||type);tag.hidden=!show;
+ if(show)tag.innerHTML=(label?`<b>${esc(label)}</b>`:'')+(type?`<i>${type}</i>`:'');
+ $('where').textContent=`${metres} m away. `+(!b?'Point at a box.':!near?'Too far to read the label, so nothing shows.':show?'':'A normal box without a label shows nothing.');
+ $('nearer').disabled=metres<=1;$('farther').disabled=metres>=7;
+ if(show)place()}
+function place(){const tag=$('tag'),c=$('crates').querySelector('.aim');if(!c||tag.hidden)return;
+ const S=$('scene').getBoundingClientRect(),C=c.getBoundingClientRect(),w=tag.offsetWidth;
+ tag.style.left=Math.max(6,Math.min(S.width-w-6,C.left-S.left+C.width/2-w/2))+'px';
+ tag.style.top=Math.max(6,C.top-S.top-tag.offsetHeight-10)+'px'}
+$('crates').addEventListener('pointerover',e=>{const c=e.target.closest('[data-c]');if(c&&c.dataset.c!==aim){aim=c.dataset.c;wall()}});
+$('crates').addEventListener('focusin',e=>{aim=e.target.closest('[data-c]').dataset.c;wall()});
+$('scene').addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'){aim=null;wall()}});
+$('crates').addEventListener('transitionend',place);addEventListener('resize',place);document.fonts?.ready.then(place);
+$('nearer').onclick=()=>{metres--;aim=aim||'c';wall()};$('farther').onclick=()=>{metres++;aim=aim||'c';wall()};
+function draw(){wall();
+ const at=document.activeElement,key=at&&at.dataset&&at.closest('[data-b]')?[at.closest('[data-b]').dataset.b,at.dataset.i,at.dataset.do,at.dataset.t]:null;
+ room.innerHTML=boxes.map(b=>`<article class="box ${b.shut?'shut':''}" data-b="${b.id}"><div class="bar">${b.type==='loot'?`<span>${b.label}</span>`:`<input id="label-${b.id}" data-do="name" maxlength="24" autocomplete="off" placeholder="Unlabeled" aria-label="Box label" value="${esc(b.label)}">`}<span>${count(b)} items</span></div><div class="in">${b.type==='loot'?'':`<div class="lab">Box type${b.type==='sorted'?`, ${b.dist} m from the input box`:''}</div><div class="seg">${TYPES.map(([t,n])=>`<button data-do="type" data-t="${t}" aria-pressed="${b.type===t}">${n}</button>`).join('')}</div>`}<div class="mid">${middle(b)}</div><div class="grid">${b.slots.map((s,i)=>`<button class="slot ${s?'full':''} ${sel&&sel.b===b.id&&sel.i===i?'sel':''}" data-i="${i}" aria-label="${s?`${ITEMS[s.k][0]}, ${s.n}`:'Empty slot'}" ${s?`title="${ITEMS[s.k][0]}"`:''}>${s?svg(s.k)+`<b>${s.n}</b>`:''}</button>`).join('')}</div><div class="say" role="status">${b.say}</div></div></article>`).join('');
+ if(key){const c=room.querySelector(`[data-b="${key[0]}"]`),e=c&&[...c.querySelectorAll('button,input')].find(x=>x.dataset.i===key[1]&&x.dataset.do===key[2]&&x.dataset.t===key[3]);if(e)e.focus({preventScroll:true})}
+ document.getElementById('total').textContent=`There are ${boxes.reduce((t,b)=>t+count(b),0)} items in your loot and the five boxes. Sorting, moving and changing types never change that number.`;
+ document.getElementById('undo').disabled=!past.length||busy}
+
+let editing=null;
+room.addEventListener('focusin',e=>{if(e.target.dataset.do==='name')editing=copy()});
+room.addEventListener('input',e=>{if(e.target.dataset.do!=='name')return;
+ if(editing){past.push(editing);editing=null;document.getElementById('undo').disabled=busy}
+ get(e.target.closest('[data-b]').dataset.b).label=e.target.value;wall()});
+room.addEventListener('focusout',e=>{if(e.target.dataset.do==='name'){const b=get(e.target.closest('[data-b]').dataset.b);b.label=e.target.value=e.target.value.trim()}});
+room.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.dataset.do==='name')e.target.blur()});
+let dragged=false;
+room.addEventListener('click',e=>{if(busy||dragged){dragged=false;return}
+ const el=e.target.closest('[data-b]');if(!el)return;const b=get(el.dataset.b),d=e.target.closest('[data-do]'),s=e.target.closest('[data-i]');
+ if(d&&d.dataset.do==='name')return;
+ if(d){const a=d.dataset.do;sel=null;
+  if(a==='type')setType(b,d.dataset.t);
+  else if(a==='close')return sort(b,true);
+  else if(a==='now')return sort(b,false);
+  else if(a==='auto')b.auto=d.checked;
+  else if(a==='rest'){remember();b.rest=d.checked}
+  else if(a==='drop'){remember();b.takes=b.takes.filter(k=>k!==d.dataset.k);b.say='Taken off the list. The items stay here.'}
+  else if(a==='all'){const to=boxes.find(x=>x.type==='input');
+   if(!to)b.say='No box is set to Input box.';
+   else{const before=copy(),n=past.length;b.slots.forEach((x,i)=>{if(x)move(b,i,to)});past.length=Math.min(past.length,n);past.push(before);b.say=''}}
+  return draw()}
+ if(s){const i=+s.dataset.i;
+  if(sel&&sel.b!==b.id){move(get(sel.b),sel.i,b);sel=null}
+  else if(sel&&sel.i===i)sel=null;else sel=b.slots[i]?{b:b.id,i}:null;
+  draw()}
+ else if(sel&&sel.b!==b.id){move(get(sel.b),sel.i,b);sel=null;draw()}});
+room.addEventListener('pointerdown',e=>{dragged=false;const s=e.target.closest('.slot.full');
+ if(!s||busy||e.pointerType!=='mouse'||e.button)return;
+ const from=get(s.closest('[data-b]').dataset.b),i=+s.dataset.i,x=e.clientX,y=e.clientY;let g=null,over=null;
+ const mv=ev=>{if(!g){if(Math.hypot(ev.clientX-x,ev.clientY-y)<6)return;g=document.createElement('div');g.className='fly';g.innerHTML=svg(from.slots[i].k);document.body.append(g)}
+  g.style.left=ev.clientX-27+'px';g.style.top=ev.clientY-27+'px';
+  const o=document.elementFromPoint(ev.clientX,ev.clientY)?.closest('[data-b]');if(o!==over){over?.classList.remove('target');over=o;if(o&&o.dataset.b!==from.id)o.classList.add('target')}};
+ const up=ev=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);removeEventListener('pointercancel',up);if(!g)return;g.remove();dragged=true;setTimeout(()=>dragged=false);
+  if(ev.type==='pointerup'&&over)move(from,i,get(over.dataset.b));sel=null;draw()};
+ e.preventDefault();addEventListener('pointermove',mv);addEventListener('pointerup',up);addEventListener('pointercancel',up)});
+document.getElementById('reset').onclick=()=>{if(busy)return;remember();boxes=start();sel=null;draw()};
+document.getElementById('undo').onclick=()=>{if(busy||!past.length)return;boxes=past.pop();sel=null;draw()};
+document.getElementById('empty').onclick=()=>{if(busy)return;remember();for(const b of boxes)if(b.type!=='loot'){b.slots=pack([]);b.say=''}sel=null;draw()};
+document.getElementById('fill').onclick=()=>{if(busy)return;remember();const c=get('c');for(let i=0;i<SLOTS;i++)c.slots[i]={k:c.slots[i]?.k||['iron','copper','coal'][i%3],n:MAX};c.say='Filled for the test.';draw()};
+const boot=d=>{if(d&&Array.isArray(d.boxes)&&d.boxes.length===6)boxes=d.boxes.map(b=>({...b,label:b.label||'',shut:false}));draw()};
+draw();
+}</script></body></html>

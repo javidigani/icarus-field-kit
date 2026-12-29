@@ -6,6 +6,7 @@ A small Windows app for the Steam game **Icarus** that installs, updates and swi
 
 - Finds Icarus through Steam, and installs UE4SS 4.0.0 if no mod loader is there.
 - Checks each mod's GitHub releases when it opens, at most every 15 minutes, or when you press **Check for updates**.
+- Shows what each mod does in a simulation you can try before you install it. It works offline.
 - Turns single mods on and off.
 - Updates by itself or by hand, for all mods or per mod.
 - Goes back to an earlier version, with the saved files from then or the ones you have now.
@@ -26,6 +27,10 @@ It changes files only while Icarus is closed, and only our mods' folders, their 
 - One zip whose name starts with the mod's folder name. It holds that folder, and may have files such as `LICENSE` beside it.
 
 GitHub adds the SHA-256 checksum itself. A download that doesn't match it is not installed. The list of mods is in `core/src/catalog.rs`.
+
+## Simulations
+
+`sims/<Mod folder>.html` is a copy of `docs/simulation.html` in the mod's own repo, and is built into the app. Each is one file that explains itself, fits 960 x 600 without scrolling and loads nothing from outside. The app shows it in a locked-down frame that can't reach the network or the app (`app/simulation-csp.txt`).
 
 ## Build and test
 
@@ -48,6 +53,7 @@ Ship `WebView2Loader.dll` next to the exe. `icarus-vanilla-plus-mod-manager.exe 
 | `core/` | All file and network work, with its tests |
 | `app/` | The Windows app around it, built with Tauri |
 | `ui/` | The window |
+| `sims/` | The mods' simulations |
 | `tools/`, `tests/` | The test kit and the window test |
 
 The fonts in `ui/fonts` are Oxanium and Saira, under the SIL Open Font License.

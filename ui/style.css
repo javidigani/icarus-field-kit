@@ -25,7 +25,7 @@ button.main { background: #111622; border-color: #111622; color: #fff; font-weig
 button.go { background: var(--blue); border-color: var(--blue); color: #08131f; font-weight: 700; }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 header :focus-visible { outline-color: #111622; }
-.mod { display: grid; grid-template-columns: 52px minmax(0, 1fr) 150px 236px; gap: 4px 18px; align-items: center; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.mod { display: grid; grid-template-columns: 52px minmax(0, 1fr) 150px 300px; gap: 4px 18px; align-items: center; padding: 16px 0; border-bottom: 1px solid var(--line); }
 .mod .about { color: var(--dim); }
 .mod.off h2, .mod.none h2 { color: var(--dim); }
 .tag { font: 600 12px Saira, sans-serif; color: var(--dim); margin-left: 8px; }
@@ -57,6 +57,13 @@ dialog small { color: var(--dim); display: block; font-size: 13px; }
 dialog .choices { display: grid; gap: 10px; margin: 16px 0; }
 dialog .choices button { white-space: normal; text-align: left; padding: 12px 14px; }
 dialog .foot { display: flex; justify-content: space-between; margin-top: 20px; }
+#sim { width: 100vw; height: 100vh; max-width: none; max-height: none; border: 0; padding: 0; overflow: hidden; }
+#sim[open] { display: flex; flex-direction: column; }
+#sim .bar { display: flex; align-items: center; gap: 8px; padding: 9px 16px; background: var(--olive); color: #191b13; }
+#sim .bar h2 { flex: 1; }
+#sim .bar .state { color: #191b13; margin-right: 8px; }
+#sim .bar button:focus-visible { outline-color: #111622; }
+#sim iframe { flex: 1; width: 100%; border: 0; background: var(--back); }
 select { background: var(--raised); color: var(--text); border: 1px solid var(--line); padding: 6px 8px; font: inherit; }
-@media (max-width: 860px) { .mod { grid-template-columns: 52px minmax(0, 1fr) 110px 200px; } }
+@media (max-width: 860px) { .mod { grid-template-columns: 52px minmax(0, 1fr) 110px 270px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

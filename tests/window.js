@@ -5,6 +5,7 @@ const { spawn } = require("child_process");
 const { createInterface } = require("readline");
 const fs = require("fs"), path = require("path"), assert = require("assert");
 const [kit, shots] = process.argv.slice(2).map(p => path.resolve(p));
+const strict = process.argv[4] !== "--draft-simulations"; // drafts may scroll and ask for web fonts
 const mods = path.join(kit, "Icarus/Icarus/Binaries/Win64/ue4ss/Mods");
 
 (async () => {
@@ -12,7 +13,8 @@ const mods = path.join(kit, "Icarus/Icarus/Binaries/Win64/ue4ss/Mods");
   const waiting = [];
   createInterface({ input: bridge.stdout }).on("line", line => waiting.shift()(JSON.parse(line)));
   const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1080, height: 760 }, deviceScaleFactor: 2 });
+  // At a device scale of 2, Playwright lays out frames from another address at half their size.
+  const page = await browser.newPage({ viewport: { width: 1080, height: 760 } });
   const problems = [];
   page.on("pageerror", e => problems.push(String(e)));
   page.on("console", m => m.type() === "error" && problems.push(m.text()));
@@ -26,11 +28,41 @@ const mods = path.join(kit, "Icarus/Icarus/Binaries/Win64/ue4ss/Mods");
   const dialog = page.locator("dialog");
   const idle = () => page.waitForFunction(() => !document.querySelector("#check").disabled);
 
+  // Stands in for the app's own sim: address, with the same rules.
+  const csp = fs.readFileSync(path.join(__dirname, "../app/simulation-csp.txt"), "utf8").trim();
+  const outside = [];
+  await page.route(/^(?!file:|data:|blob:)/, route => {
+    const url = new URL(route.request().url());
+    const file = path.join(__dirname, "../sims", path.basename(url.pathname) + ".html");
+    if (url.hostname !== "sim.localhost" || !fs.existsSync(file)) { outside.push(url.href); return route.abort(); }
+    return route.fulfill({ body: fs.readFileSync(file), contentType: "text/html; charset=utf-8", headers: { "Content-Security-Policy": csp } });
+  });
+
   await page.goto("file://" + path.join(__dirname, "../ui/index.html"));
   await page.getByText("Checked ").waitFor(); await idle();
   await shot("1-first-open");
 
-  await button(mod("Minimap"), "Install").click(); await idle();
+  // Look at every simulation, then install the first mod from there.
+  const sim = page.locator("#sim");
+  await button(mod("Minimap"), "Try it").click();
+  for (const [width, height] of [[1080, 760], [760, 520]]) {
+    await page.setViewportSize({ width, height });
+    for (const folder of fs.readdirSync(path.join(__dirname, "../sims")).map(f => f.replace(".html", ""))) {
+      const title = await sim.locator("h2").innerText();
+      const handle = await sim.locator("iframe").elementHandle();
+      const frame = await handle.contentFrame();
+      await frame.waitForLoadState("load"); await page.waitForTimeout(400);
+      const size = await frame.evaluate(() => ({ h: document.documentElement.scrollHeight - innerHeight, w: document.documentElement.scrollWidth - innerWidth, inner: innerWidth + "x" + innerHeight + "@" + devicePixelRatio }));
+      console.log(`${width}x${height} ${title}: ${size.h} px too tall, ${size.w} px too wide, area ${size.inner}`);
+      if (strict) assert(size.w <= 0 && (width < 1000 || size.h <= 0), title + " doesn't fit");
+      await shot(`sim-${width}-${title.replace(/ /g, "-")}`);
+      await button(sim, "Next mod").click();
+    }
+  }
+  await page.setViewportSize({ width: 1080, height: 760 });
+  await button(sim, "Install").click();
+  await sim.getByText("Installed", { exact: true }).waitFor(); await idle();
+  await button(sim, "Close").click();
   assert.match(await mod("Minimap").innerText(), /0\.2\.0[\s\S]*Up to date/);
 
   await button(mod("Box Sorting"), "Update").click();
@@ -65,6 +97,8 @@ const mods = path.join(kit, "Icarus/Icarus/Binaries/Win64/ue4ss/Mods");
   await page.setViewportSize({ width: 760, height: 520 });
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scrolling");
   await shot("6-small-window");
+  if (strict) assert.deepEqual(outside, [], "a simulation asked for something outside its file");
+  else problems.splice(0, problems.length, ...problems.filter(p => !/Content Security Policy|net::ERR_FAILED/.test(p)));
   assert.deepEqual(problems, []);
   console.log("window test passed");
   await browser.close(); bridge.stdin.end();

@@ -53,10 +53,16 @@ function draw() {
   const focus = document.activeElement?.id;
   $("mods").replaceChildren(...view.mods.map(row));
   if (focus) $(focus)?.focus();
+  if ($("sim").open) simBar();
 }
 
+// What pressing Install or Update would do for this mod now, or nothing.
+const offer = m => m.state === "none" ? m.newest && "Install" : m.update && "Update";
+const isLocked = () => !!busy || view.running || !view.ue4ss;
+const act = m => offer(m) === "Update" ? update(m) : run("install", { folder: m.folder }, `Installing ${m.name}…`);
+
 function row(m) {
-  const locked = !!busy || view.running || !view.ue4ss;
+  const locked = isLocked();
   const auto = m.auto ?? view.auto;
   let state, look = "";
   if (m.state === "none") state = m.newest ? "Not installed" : "No release yet";
@@ -64,7 +70,7 @@ function row(m) {
   else if (m.update) { state = m.state === "hand" ? `${m.newest} is out` : `${m.newest} is out` + (auto ? ", updates by itself" : ""); look = "new"; }
   else if (m.newest) { state = "Up to date"; look = "fine"; }
   else state = "No release yet";
-  const install = m.state === "none" ? m.newest && "Install" : m.update && "Update";
+  const install = offer(m);
   return el("section", { className: `mod ${m.state} ${m.on ? "" : "off"}` },
     el("label", { className: "switch", title: m.on ? "On" : "Off" },
       el("input", { type: "checkbox", id: "on-" + m.folder, checked: m.on, disabled: locked || m.state === "none", ariaLabel: m.name + " on",
@@ -76,10 +82,42 @@ function row(m) {
       el("div", { className: "version" }, m.version ?? (m.state === "hand" ? "By hand" : "–")),
       el("div", { className: "state " + look }, state)),
     el("div", { className: "actions" },
-      install && el("button", { className: "go", disabled: locked, onclick: () => install === "Update" ? update(m) : run("install", { folder: m.folder }, `Installing ${m.name}…`) }, install),
+      install && el("button", { className: "go", disabled: locked, onclick: () => act(m) }, install),
+      el("button", { id: "try-" + m.folder, onclick: () => tryOut(m.folder) }, "Try it"),
       el("button", { id: "more-" + m.folder, disabled: !!busy, onclick: () => more(m.folder) }, "Versions")),
     m.error && el("p", { className: "error" }, m.error));
 }
+
+// The simulation fills the window, with the choice to install it right above.
+let simFolder = "";
+
+function tryOut(folder) {
+  simFolder = folder;
+  const name = view.mods.find(m => m.folder === folder).name;
+  const frame = el("iframe", { title: name + " simulation", src: "http://sim.localhost/" + folder });
+  frame.setAttribute("sandbox", "allow-scripts");
+  frame.allow = "focus-without-user-activation"; // simulations with a text box focus it
+  frame.onload = () => frame.focus(); // so the mod's key works at once
+  $("sim").replaceChildren(el("div", { className: "bar" }), frame);
+  simBar();
+  if (!$("sim").open) $("sim").showModal();
+}
+
+function simBar() {
+  const at = view.mods.findIndex(m => m.folder === simFolder), m = view.mods[at], count = view.mods.length;
+  const step = by => tryOut(view.mods[(at + by + count) % count].folder);
+  const problem = message?.bad ? message.text : "";
+  const state = problem || busy || (m.state !== "none" ? "Installed" : !m.newest ? "No release yet"
+    : view.running ? "Close Icarus to install" : !view.ue4ss ? "Install UE4SS first" : "");
+  $("sim").querySelector(".bar").replaceChildren(
+    el("h2", {}, m.name),
+    el("span", { className: "state" }, state),
+    offer(m) ? el("button", { className: "go", disabled: isLocked(), onclick: () => act(m) }, offer(m)) : "",
+    el("button", { onclick: () => step(-1) }, "Previous mod"),
+    el("button", { onclick: () => step(1) }, "Next mod"),
+    el("button", { onclick: () => $("sim").close() }, "Close"));
+}
+$("sim").onclose = () => { $("sim").replaceChildren(); $("try-" + simFolder)?.focus(); }; // stops the simulation
 
 function show(...content) {
   $("dialog").replaceChildren(...content);
@@ -104,7 +142,7 @@ function update(m) {
 
 function more(folder) {
   const m = view.mods.find(x => x.folder === folder);
-  const locked = !!busy || view.running || !view.ue4ss;
+  const locked = isLocked();
   const auto = el("select", { ariaLabel: "Updates for this mod", onchange: async e => {
     await run("set_auto", { folder, auto: { all: null, yes: true, no: false }[e.target.value] });
     more(folder);

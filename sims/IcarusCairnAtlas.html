@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Cairn atlas simulation</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oxanium:wght@400;600&family=Saira:wght@300;400;600&display=swap">
+<style>
+:root{--ground:#22333f;--shade:#2d4350}
+:root{color-scheme:dark;--amber:#fcb826;--sage:#a4b388;--ink:#dee0be;--mute:#a9a992;--back:#141414;--row:#30302e;--line:#5a5c4e;--red:#ee543a;--green:#78c85a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--ground);color:var(--ink);font:300 17px/1.5 Saira,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:auto;padding:26px max(16px,2vw) 44px}
+h1,h2,h3,.bar,.btn{font-family:Oxanium,Saira,system-ui,sans-serif}
+h1{font-size:36px;line-height:1.05;margin:0 0 8px;font-weight:600;color:#fff}
+header p{margin:0 0 20px;max-width:68ch}
+a{color:var(--amber)}b,strong{font-weight:600}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.btn{min-height:44px;padding:8px 16px;background:var(--row);border:1px solid var(--line);color:var(--ink);font-size:16px;font-weight:600}
+.btn:hover{background:#4a4a44}.btn:disabled{opacity:.45;cursor:default}
+.btn.go,.btn[aria-pressed=true]{background:var(--amber);border-color:var(--amber);color:#14120e}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.bar{background:var(--amber);color:#14120e;font-weight:600;padding:5px 12px;display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.panel{background:var(--back);border:1px solid #40403e;padding:16px}
+.panel h2{margin:0 0 10px;font-size:19px;font-weight:600;color:#fff}
+.rules{margin-top:22px;background:var(--back);padding:20px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 32px}
+.rules h2{margin:0 0 3px;font-size:18px;font-weight:600;color:#fff}.rules p{margin:0}
+.note{margin:0;background:var(--shade);padding:12px 20px;font-size:15px}
+input[type=range],input[type=checkbox]{accent-color:var(--amber)}
+input[type=checkbox]{width:20px;height:20px;flex:none;margin:0}
+input[type=text],textarea{background:var(--row);border:1px solid var(--line);padding:8px 10px;font-size:16px;border-radius:0}
+@media(max-width:760px){.rules{grid-template-columns:minmax(0,1fr)}h1{font-size:31px}}
+#app{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(0,1fr);gap:16px;align-items:start}
+#map{position:relative;aspect-ratio:1;border:5px solid #0b0d10;background:#16181c;overflow:hidden;cursor:crosshair;touch-action:manipulation}
+#map canvas{position:absolute;inset:0;width:100%;height:100%}
+#map h2{position:absolute;top:4.5%;left:0;right:0;margin:0;transform:translateY(-50%);text-align:center;font-size:clamp(15px,2.4vw,24px);font-weight:400;color:#fff;opacity:.4;pointer-events:none}
+.c{position:absolute;pointer-events:none;width:0;height:0}
+.c svg{position:absolute;width:24px;height:24px;left:-12px;top:-12px}
+.c b{position:absolute;bottom:13px;left:0;transform:translateX(-50%);width:max-content;max-width:190px;text-align:center;font-weight:400;font-size:15px;line-height:1.15;color:#ebe1c8;text-shadow:0 0 2px #000,0 0 2px #000,0 1px 3px #000,0 0 4px #000}
+.p{position:absolute;pointer-events:none;width:32px;height:32px;margin:-16px}
+#hint{position:absolute;left:0;right:0;bottom:2%;margin:0;text-align:center;font-size:15px;color:#ebe1c8;pointer-events:none;text-shadow:0 1px 3px #000}
+ul{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:12px}
+li{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:0 6px}
+li input{width:100%;height:44px}li small{grid-column:1/-1;font-size:14px;color:var(--mute)}
+li button{background:var(--row);border:1px solid var(--line);font-size:20px}
+.panel p{margin:0 0 12px}
+@media(max-width:860px){#app{grid-template-columns:minmax(0,1fr)}}
+</style></head><body><main>
+<header><h1>Cairn atlas simulation</h1>
+<p>Click the map to walk there. The fog clears only where you go. Build a stone cairn, give it a name, and the name is on your map.</p></header>
+<div id="app">
+<div id="map" tabindex="0" role="application" aria-label="Map. Click to walk, or use the arrow keys."><canvas id="land" width="1000" height="1000"></canvas><h2>CAIRN ATLAS</h2><div id="marks"></div><p id="hint">No named cairns yet. Build a stone cairn and give it a name.</p></div>
+<section class="panel"><h2>Stone cairns</h2><p id="where" role="status"></p><div class="tools"><button class="btn go" id="build">Build a cairn here</button><button class="btn" id="reset">Start over</button></div><ul id="list"></ul></section>
+</div>
+<section class="rules">
+<div><h2>It never shows new land</h2><p>The map clears around places you have walked, with the same soft edge as the game's own map. A cairn in the fog stays hidden, even when a friend built it.</p></div>
+<div><h2>Your names, your markers</h2><p>A cairn that is unnamed, or still has the default name "Waystone", stays off the map. Clear a name to take it off again.</p></div>
+<div><h2>Shared by the game itself</h2><p>The game saves the names with your prospect. Friends with the mod see the same markers, and the names stay if you remove the mod.</p></div>
+<div><h2>In the game</h2><p>F5 opens and closes the atlas. If you also have the minimap mod, the cairns show there too, and Ctrl+F5 turns that off.</p></div>
+</section>
+<p class="note">The fog's shape, the naming rules and the marker style follow the mod's own code. The land is made up, not a map from the game. Markers and names are drawn larger than in the game, and you walk much faster. Code: <a href="https://github.com/javidigani/icarus-cairn-atlas">javidigani/icarus-cairn-atlas</a></p>
+</main>
+<script>{
+// A made-up landscape, drawn from noise. No game map is used.
+const mix=(a,b,t)=>a+(b-a)*t,smooth=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)};
+function noise(seed){const p=new Float32Array(65536);let s=seed>>>0;for(let i=0;i<65536;i++){s=Math.imul(s^s>>>15,1|s);s=s+Math.imul(s^s>>>7,61|s)^s;p[i]=((s^s>>>14)>>>0)/4294967296;s=s+0x6D2B79F5|0}
+ return (x,y)=>{const i=Math.floor(x),j=Math.floor(y),u=x-i,v=y-j,a=u*u*(3-2*u),b=v*v*(3-2*v),g=(i,j)=>p[(j&255)<<8|(i&255)];return mix(mix(g(i,j),g(i+1,j),a),mix(g(i,j+1),g(i+1,j+1),a),b)}}
+// px: picture size. metres: width of the land. Returns the picture and the height at a place.
+function terrain(px,metres,seed,island){
+ const n=noise(seed),f=(x,y,o)=>{let v=0,a=.5,s=1;for(let k=0;k<o;k++){v+=a*n(x*s+k*17,y*s+k*31);a*=.5;s*=2.03}return v};
+ const at=(x,y)=>{const u=x/900,v=y/900,ridge=1-Math.abs(2*f(u+9,v+4,5)-1);let h=.55*f(u*.8,v*.8,5)+.5*smooth(.72,1,ridge);
+  if(island){const d=Math.hypot(x/metres-.5,y/metres-.5)*2+.35*(f(u*.6+50,v*.6,3)-.5);h-=smooth(.72,1.02,d)*.6}return h};
+ const H=new Float32Array(px*px),k=metres/px;for(let j=0;j<px;j++)for(let i=0;i<px;i++)H[j*px+i]=at(i*k,j*k);
+ const c=document.createElement('canvas');c.width=c.height=px;const g=c.getContext('2d'),im=g.createImageData(px,px),D=im.data;
+ const GRASS=[104,110,50],DRY=[142,112,58],ROCK=[122,118,112],DARK=[66,64,64],SNOW=[222,232,240],SAND=[205,146,84],LAKE=[36,72,132],SEA=[30,38,48];
+ for(let j=0;j<px;j++)for(let i=0;i<px;i++){const q=j*px+i,h=H[q],x=i*k,y=j*k;
+  const dx=H[q+(i<px-1?1:0)]-H[q-(i?1:0)],dy=H[Math.min(px*px-1,q+(j<px-1?px:0))]-H[q-(j?px:0)],slope=Math.hypot(dx,dy)*px/1024*(metres>4000?1:3);
+  const biome=f(x/2600+3,y/2600+8,2)/.75,cold=smooth(.62,.7,biome),hot=smooth(.4,.33,biome),patch=smooth(.45,.6,f(x/160,y/160,3));
+  let col=[0,1,2].map(m=>mix(GRASS[m],DRY[m],patch*.6));col=col.map((v,m)=>mix(mix(v,SAND[m],hot),SNOW[m],cold));
+  const r=smooth(.46,.56,h);col=col.map((v,m)=>mix(v,mix(ROCK[m],DARK[m],patch),r*(1-cold*.45)));
+  const w=smooth(.205,.19,h);const lit=1+Math.max(-.5,Math.min(.5,(dx+dy)*-(px/metres)*(metres>4000?150:46)))*(1-w),grain=.94+.12*n(i*1.7,j*1.7);
+  const sea=island&&Math.hypot(x/metres-.5,y/metres-.5)>.36?SEA:LAKE;
+  for(let m=0;m<3;m++)D[q*4+m]=mix(col[m],sea[m],w)*lit*grain;D[q*4+3]=255}
+ g.putImageData(im,0,0);return {canvas:c,height:at,water:(x,y)=>at(x,y)<.2}}
+// How dark the fog is at a distance, in tiles, from the nearest explored tile. From fog.lua.
+const CURVE=[[2.25,0],[2.75,.12],[3.25,.5],[3.75,.77],[4.25,.93],[4.75,1]],TILE=100.8;
+function dark(d){if(d<=CURVE[0][0])return 0;for(let i=1;i<CURVE.length;i++){const a=CURVE[i-1],b=CURVE[i];if(d<b[0])return a[1]+(b[1]-a[1])*(d-a[0])/(b[0]-a[0])}return 1}
+// The fog as a picture that only ever clears. walk(x, y) marks the tile you stand on.
+function fog(metres,px){const c=document.createElement('canvas');c.width=c.height=px;const g=c.getContext('2d'),im=g.createImageData(px,px),k=metres/px/TILE,seen=new Set,R=CURVE[5][0];
+ for(let i=0;i<px*px;i++){im.data[i*4]=22;im.data[i*4+1]=24;im.data[i*4+2]=28;im.data[i*4+3]=255}
+ let dirty=true;
+ return {seen,canvas(){if(dirty){g.putImageData(im,0,0);dirty=false}return c},
+  walk(x,y){const tx=Math.floor(x/TILE),ty=Math.floor(y/TILE),key=tx+','+ty;if(seen.has(key))return false;seen.add(key);dirty=true;const cx=tx+.5,cy=ty+.5;
+   for(let j=Math.max(0,Math.floor((cy-R)/k));j<Math.min(px,(cy+R)/k);j++)for(let i=Math.max(0,Math.floor((cx-R)/k));i<Math.min(px,(cx+R)/k);i++){const a=255*dark(Math.hypot((i+.5)*k-cx,(j+.5)*k-cy)),q=(j*px+i)*4+3;if(a<im.data[q])im.data[q]=a}return true},
+  at(x,y){let b=1;const u=x/TILE,v=y/TILE;for(const s of seen){const [i,j]=s.split(',');b=Math.min(b,dark(Math.hypot(+i+.5-u,+j+.5-v)))}return b}}}
+const $=id=>document.getElementById(id),M=80*TILE,DEFAULT='Waystone',MAX=40;
+const land=terrain(1000,M,11,true),ctx=$('land').getContext('2d');
+const BLUE='#0084fd',GREEN='#42d363';
+const arrow=(c,yaw)=>`<svg class="p" viewBox="-16 -16 32 32" style="transform:rotate(${yaw}deg)"><path d="M13 0L-11-10L-5 0L-11 10Z" fill="${c}" stroke="#0b0d10" stroke-width="1.5"/></svg>`;
+const BADGE='<svg viewBox="0 0 24 24"><rect width="24" height="24" fill="#ebe1c8"/><rect x="1.5" y="1.5" width="21" height="21" fill="#1a1d21"/><path d="M4 19q1-4 8-4t8 4ZM7 14q0-4 5-4t5 4ZM9 9q0-4 3-4t3 4Z" fill="#cfd2cf"/></svg>';
+let veil,me,goal,cairns,friend,next;
+function start(){
+ veil=fog(M,320);
+ const path=[[.2,.6],[.27,.7],[.36,.74],[.35,.62],[.28,.52],[.3,.42],[.38,.36],[.47,.38],[.45,.48],[.53,.47],[.6,.4],[.63,.3],[.55,.24],[.63,.3],[.68,.4],[.64,.5],[.56,.59],[.46,.6],[.48,.7],[.57,.7]].map(p=>p.map(v=>v*M));
+ for(let i=1;i<path.length;i++)for(let t=0;t<=1;t+=.05)veil.walk(mix(path[i-1][0],path[i][0],t),mix(path[i-1][1],path[i][1],t));
+ me={x:.57*M,y:.7*M,yaw:5};goal=null;friend={x:.4*M,y:.68*M,yaw:-60};
+ next=1;cairns=[{x:.3*M,y:.56*M,name:'Home base'},{x:.46*M,y:.44*M,name:'Big cave by the lake'},{x:.6*M,y:.32*M,name:'Bear, do not enter'},{x:.76*M,y:.6*M,name:"Friend's iron mine",friend:true}].map(c=>({...c,id:next++}));
+ list();draw()}
+const clean=s=>s.replace(/[\u0000-\u0020\u007f]+/g,' ').trim(),named=c=>{const n=clean(c.name);return n&&n!==DEFAULT};
+const shorten=s=>{const a=[...s];return a.length>MAX?a.slice(0,MAX).join('')+'...':s};
+const visible=c=>veil.at(c.x,c.y)<=.5;
+function why(c){const m=Math.round(Math.hypot(c.x-me.x,c.y-me.y)),d=m<1000?m+' m away':(m/1000).toFixed(1)+' km away';
+ return (!named(c)?(clean(c.name)?'Still the default name, so it stays hidden':'No name, so it stays hidden'):visible(c)?'On the map':'Named, but in the fog, so it stays hidden')+', '+d}
+function marks(){
+ const box=$('marks');box.innerHTML=arrow(GREEN,friend.yaw).replace('style="',`style="left:${friend.x/M*100}%;top:${friend.y/M*100}%;`)+arrow(BLUE,me.yaw).replace('style="',`style="z-index:3;left:${me.x/M*100}%;top:${me.y/M*100}%;`);
+ let n=0;for(const c of cairns)if(named(c)&&visible(c)){n++;const d=document.createElement('div');d.className='c';d.style.left=c.x/M*100+'%';d.style.top=c.y/M*100+'%';d.innerHTML=BADGE;const b=document.createElement('b');b.textContent=shorten(clean(c.name));d.append(b);box.prepend(d)}
+ $('hint').hidden=cairns.some(named);
+ for(const s of $('list').querySelectorAll('small')){const c=cairns.find(c=>c.id==s.dataset.id),t=why(c);if(s.textContent!==t)s.textContent=t}
+ const t=goal?'Walking.':land.water(me.x,me.y)?'You are at the water.':'You are the blue arrow. Your friend is the green one.';if($('where').textContent!==t)$('where').textContent=t}
+function draw(){ctx.drawImage(land.canvas,0,0);ctx.imageSmoothingQuality='high';ctx.drawImage(veil.canvas(),0,0,1000,1000);marks()}
+function list(){$('list').innerHTML=cairns.map(c=>`<li><input type="text" id="n${c.id}" data-id="${c.id}" maxlength="60" autocomplete="off" placeholder="No name" aria-label="Cairn name"><button data-x="${c.id}" aria-label="Take this cairn down">×</button><small data-id="${c.id}"></small></li>`).join('');for(const c of cairns)$('n'+c.id).value=c.name}
+let raf=0,last=0;
+function step(t){raf=0;if(!goal)return;const dt=Math.min(.05,(t-last)/1000||.016);last=t;
+ const dx=goal.x-me.x,dy=goal.y-me.y,d=Math.hypot(dx,dy),s=Math.min(d,1100*dt);me.yaw=Math.atan2(dy,dx)*180/Math.PI;me.x+=dx/d*s||0;me.y+=dy/d*s||0;
+ if(veil.walk(me.x,me.y))draw();if(d-s<1)goal=null;marks();if(goal)raf=requestAnimationFrame(step)}
+function go(x,y){goal={x:Math.max(0,Math.min(M-1,x)),y:Math.max(0,Math.min(M-1,y))};
+ if(matchMedia('(prefers-reduced-motion:reduce)').matches){const n=60,a={...me};for(let i=1;i<=n;i++)veil.walk(mix(a.x,goal.x,i/n),mix(a.y,goal.y,i/n));me.yaw=Math.atan2(goal.y-a.y,goal.x-a.x)*180/Math.PI;me.x=goal.x;me.y=goal.y;goal=null;return draw()}
+ if(!raf){last=performance.now();raf=requestAnimationFrame(step)}}
+$('map').addEventListener('click',e=>{const r=$('land').getBoundingClientRect();go((e.clientX-r.left)/r.width*M,(e.clientY-r.top)/r.height*M)});
+$('map').addEventListener('keydown',e=>{const k={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(k){e.preventDefault();go(me.x+k[0]*250,me.y+k[1]*250)}});
+$('build').onclick=()=>{goal=null;const c={id:next++,x:me.x,y:me.y,name:DEFAULT};cairns.unshift(c);list();marks();$('n'+c.id).focus();$('n'+c.id).select()};
+$('list').addEventListener('input',e=>{cairns.find(c=>c.id==e.target.dataset.id).name=e.target.value;marks()});
+$('list').addEventListener('click',e=>{const x=e.target.dataset.x;if(x){cairns=cairns.filter(c=>c.id!=x);list();marks()}});
+$('reset').onclick=start;
+start();
+}</script></body></html>
