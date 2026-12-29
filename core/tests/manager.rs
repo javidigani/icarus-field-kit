@@ -119,9 +119,15 @@ fn takes_over_a_copy_installed_by_hand() {
     w.release("v0.1.0");
     let mut m = w.manager();
     assert_eq!(the_box(&m).state, "hand");
-    m.set_auto_all(true).unwrap();
-    assert!(m.auto_update().0.is_empty(), "never replaced without asking");
-    m.install(BOX, None).unwrap();
+    assert!(m.auto_update().0.is_empty(), "never replaced while updates are off");
+    // While Icarus runs, the update waits, and nothing is reported as a problem.
+    let on = serde_json::json!({ "auto": true });
+    m = m.with_running(|| Ok(true));
+    let v = m.call("set_auto_all", &on).unwrap();
+    assert!(v["problems"].as_array().unwrap().is_empty() && the_box(&m).due && the_box(&m).state == "hand");
+    m = m.with_running(|| Ok(false));
+    let v = m.call("look_again", &on).unwrap();
+    assert!(v["note"].as_str().unwrap().starts_with("Updated Box Sorting."));
     assert_eq!(w.read(&format!("{BOX}/Scripts/main.lua")), "code v0.1.0");
     assert_eq!(w.read(&format!("{BOX}/Scripts/config.lua")), "my settings");
     assert_eq!(w.read(&format!("{BOX}/boxes_A.txt")), "labels");
@@ -130,6 +136,7 @@ fn takes_over_a_copy_installed_by_hand() {
     m.go_back(BOX, &hand.id, Data::Then).unwrap();
     assert_eq!(w.read(&format!("{BOX}/Scripts/main.lua")), "by hand");
     assert_eq!(the_box(&m).state, "hand");
+    assert!(m.auto_update().0.is_empty(), "they went back on it");
 }
 
 #[test]
@@ -368,4 +375,54 @@ fn a_check_without_releases_counts_and_one_without_an_answer_does_not() {
     std::thread::sleep(std::time::Duration::from_millis(1100));
     assert!(m.check().unwrap_err().starts_with("Could not check for updates."));
     assert_eq!(m.view().checked_at, first);
+}
+
+#[test]
+fn opens_only_web_links() {
+    let mut m = World::new().manager();
+    let mut open = |url: &str| m.call("open", &serde_json::json!({ "url": url }));
+    assert!(open("https://github.com/javidigani/icarus-vanilla-plus-minimap#readme").is_ok());
+    for bad in ["", "http://a.b", "file:///C:/a.exe", "C:\\a.exe", "https://a.b\" & calc"] { assert!(open(bad).is_err(), "{bad}"); }
+}
+
+/// As when a console or an Explorer window is open in the mod's folder, or in the one from before the rename.
+#[cfg(windows)]
+#[test]
+fn updates_while_another_program_has_the_folder_open() {
+    let mut w = World::new();
+    w.release("v0.1.0");
+    for folder in [BOX, "IcarusDumpBox"] {
+        w.write(&format!("{folder}/Scripts/main.lua"), "by hand");
+        w.write(&format!("{folder}/viewer/map.png"), "a map");
+    }
+    let mut open: Vec<_> = [BOX, "IcarusDumpBox"].iter().map(|f| std::process::Command::new("ping")
+        .args(["-n", "60", "127.0.0.1"]).stdout(std::process::Stdio::null())
+        .current_dir(w.mods().join(f).join("viewer")).spawn().unwrap()).collect();
+    assert!(fs::rename(w.mods().join(BOX), w.mods().join("elsewhere")).is_err(), "Windows holds the folder");
+    let mut m = w.manager();
+    let result = m.install(BOX, None);
+    let (now, old) = (the_box(&m), w.mods().join("IcarusDumpBox/Scripts/main.lua").exists());
+    for p in &mut open { let _ = p.kill(); let _ = p.wait(); }
+    result.unwrap();
+    assert_eq!((now.version.as_deref(), now.backups.len(), old), (Some("0.1.0"), 2, false));
+    assert_eq!(w.read(&format!("{BOX}/viewer/map.png")), "a map");
+    m.go_back(BOX, &now.backups[0].id, Data::Keep).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn a_file_in_use_leaves_the_mod_as_it_was() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let mut w = World::new();
+    w.release("v0.1.0");
+    for file in ["Scripts/main.lua", "Scripts/z.lua", "enabled.txt"] { w.write(&format!("{BOX}/{file}"), file); }
+    let mut m = w.manager();
+    // Others may read it, but not move it.
+    let held = fs::OpenOptions::new().read(true).share_mode(1).open(w.mods().join(BOX).join("Scripts/z.lua")).unwrap();
+    let error = m.install(BOX, None).unwrap_err();
+    assert!(error.contains("z.lua") && error.contains("Nothing was changed"), "{error}");
+    for file in ["Scripts/main.lua", "Scripts/z.lua", "enabled.txt"] { assert_eq!(w.read(&format!("{BOX}/{file}")), file); }
+    assert!(the_box(&m).state == "hand" && the_box(&m).backups.is_empty());
+    drop(held);
+    m.install(BOX, None).unwrap();
 }

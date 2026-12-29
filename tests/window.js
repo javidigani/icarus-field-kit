@@ -83,6 +83,7 @@ async function openInChromium() {
   await page.waitForTimeout(1100);
   await button(page, "Check for updates").click(); await idle();
   assert.notEqual(await page.locator("#checked").innerText(), checked, "the time of the check moves on");
+  assert.match(await mod("Box Sorting").innerText(), /Update ready: 0\.2\.0/);
   await shot("1-first-open");
 
   // Look at every simulation, then turn on the first mod from there.
@@ -109,6 +110,18 @@ async function openInChromium() {
   assert.match(await mod("Minimap").innerText(), /0\.2\.0[\s\S]*Up to date/);
 
   await button(mod("Box Sorting"), "Update").click();
+  const notes = dialog.locator(".markdown");
+  await notes.getByRole("heading", { name: "What changed", exact: true }).waitFor();
+  assert.equal(await notes.locator("ul li").count(), 2);
+  assert.equal(await notes.locator("strong").innerText(), "labels");
+  assert.equal(await notes.locator("p code").innerText(), "Mods\\");
+  assert.equal(await notes.locator("pre").innerText(), "0123  a.zip");
+  assert.equal(await notes.locator("td").count(), 2);
+  assert.equal(await notes.locator("img, script").count(), 0, "HTML in the notes stays out of the page");
+  assert(!/[#*`\[\]<>]/.test(await notes.innerText()), "no Markdown signs are left");
+  const before = page.url();
+  await notes.getByRole("link", { name: "README" }).click();
+  assert.equal(page.url(), before, "a link doesn't replace the window");
   await shot("2-take-over");
   await button(dialog, "Update").click(); await idle();
   assert.equal(fs.readFileSync(path.join(mods, "IcarusVanillaPlus_BoxSorting/boxes_TEST.txt"), "utf8"), "made-up labels\n");
@@ -121,14 +134,14 @@ async function openInChromium() {
   await button(mod("Cairn Atlas"), "Versions").click();
   await dialog.locator(".row", { hasText: "0.1.0" }).getByRole("button", { name: "Install" }).click();
   await button(dialog, "Install").click(); await idle();
-  assert.match(await mod("Cairn Atlas").innerText(), /0\.1\.0[\s\S]*Staying here, 0\.2\.0 is out/);
+  assert.match(await mod("Cairn Atlas").innerText(), /0\.1\.0[\s\S]*Staying here\. Update ready: 0\.2\.0/);
   await page.locator("#bar .switch").click(); await idle();
   await button(page, "Play Icarus").click(); await idle();
   assert.match(await mod("Cairn Atlas").innerText(), /0\.1\.0/, "a mod they went back on is not updated by itself");
   await button(mod("Cairn Atlas"), "Versions").click();
   await dialog.locator("select").selectOption("yes"); await idle();
+  await page.getByText("Updated Cairn Atlas.").waitFor();
   await button(dialog, "Close").click();
-  await button(page, "Play Icarus").click(); await page.getByText("Updated Cairn Atlas.").waitFor(); await idle();
   await shot("3-after-updates");
 
   await button(mod("Box Sorting"), "Versions").click();
@@ -137,6 +150,8 @@ async function openInChromium() {
   await shot("5-go-back");
   await dialog.getByRole("button", { name: /Use the saved files from then/ }).click(); await idle();
   assert.match(await mod("Box Sorting").innerText(), /By hand/);
+  await button(page, "Check for updates").click(); await idle();
+  assert.match(await mod("Box Sorting").innerText(), /By hand[\s\S]*Staying here/, "their own copy stays after going back to it");
   assert(fs.existsSync(path.join(mods, "IcarusDumpBox")) && !fs.existsSync(path.join(mods, "IcarusVanillaPlus_BoxSorting")));
 
   await mod("Icon Bar").locator(".switch").click(); await idle();

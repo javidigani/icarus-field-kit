@@ -59,10 +59,11 @@ fn simulation(path: &str) -> tauri::http::Response<&'static [u8]> {
         .unwrap()
 }
 
-/// Waits a little for the program from before the update to close, then removes its files.
-fn clean_up() {
-    std::thread::spawn(|| {
+/// Finishes an update: waits a little for the program from before it to close, then removes its files.
+fn clean_up(product: String) {
+    std::thread::spawn(move || {
         let Ok(exe) = std::env::current_exe() else { return };
+        own::show_version(&exe, &product, env!("CARGO_PKG_VERSION"));
         for _ in 0..20 {
             if own::clean_up(&exe) { return; }
             std::thread::sleep(Duration::from_millis(500));
@@ -95,7 +96,7 @@ fn main() {
             };
             app.manage(Shared { manager: Arc::new(Mutex::new(manager)), updated });
             window.build()?; // after the manager is there, because the window asks for it at once
-            clean_up();
+            clean_up(app.package_info().name.clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![call])

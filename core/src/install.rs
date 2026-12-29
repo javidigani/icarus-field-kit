@@ -51,7 +51,7 @@ impl Place {
     fn own(&self) -> PathBuf { self.ue4ss.join("IcarusVanillaPlus") }
     fn backups_of(&self, info: &ModInfo) -> PathBuf { self.own().join("backups").join(info.folder) }
 
-    fn has(&self, folder: &str) -> bool { !folder.is_empty() && self.mods().join(folder).join("Scripts").is_dir() }
+    fn has(&self, folder: &str) -> bool { !folder.is_empty() && self.mods().join(folder).join("Scripts/main.lua").is_file() }
 
     /// The folder the mod is in now: under its name, or else under its name from before the rename.
     pub fn folder(&self, info: &ModInfo) -> Option<&'static str> {
@@ -142,17 +142,18 @@ impl Place {
     /// starts on. Copies under the mod's other name move out too, or UE4SS would run both.
     fn swap(&self, info: &ModInfo, target: &'static str, new: &Path) -> Result<()> {
         let mods = self.mods();
+        // An empty folder can stay behind when another program has it open.
         let there: Vec<&str> = [info.folder, info.old_folder].into_iter()
-            .filter(|f| !f.is_empty() && mods.join(f).exists()).collect();
+            .filter(|f| !f.is_empty() && all_files(&mods.join(f)).map_or(mods.join(f).exists(), |files| !files.is_empty())).collect();
         let on = there.is_empty() || there.iter().any(|f| switch::is_on(&mods, f));
         let mut moved: Vec<(&str, PathBuf)> = Vec::new();
         let placed = (|| {
             for folder in &there { moved.push((folder, self.back_up(info, folder)?)); }
-            fs::rename(new, mods.join(target)).map_err(why("Could not put the new version in place"))
+            move_folder(new, &mods.join(target)).map_err(why("Could not put the new version in place"))
         })();
         if let Err(e) = placed {
             for (folder, dir) in moved {
-                fs::rename(dir.join("mod"), mods.join(folder))
+                move_folder(&dir.join("mod"), &mods.join(folder))
                     .map_err(why(format!("The change failed. Your mod is safe in {}", dir.display())))?;
                 let _ = fs::remove_dir_all(dir);
             }
@@ -198,8 +199,7 @@ impl Place {
                 copy(&file, &dir.join("kept").join(file.file_name().unwrap()))?;
             }
             write_json(&dir.join("info.json"), &Backup { id, version, at, folder: folder.into() })?;
-            fs::rename(&live, dir.join("mod"))
-                .map_err(why("Could not move the mod's folder. Close Icarus and any window that shows the folder"))
+            move_folder(&live, &dir.join("mod")).map_err(why("Could not replace the mod"))
         })();
         if let Err(e) = filled {
             let _ = fs::remove_dir_all(&dir);
@@ -245,6 +245,40 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
 fn copy(from: &Path, to: &Path) -> Result<()> {
     if let Some(dir) = to.parent() { fs::create_dir_all(dir).map_err(why("Could not make a folder"))?; }
     fs::copy(from, to).map(|_| ()).map_err(why(format!("Could not copy {}", from.display())))
+}
+
+/// Windows doesn't move a folder while any program has it open, even if only to show it. Its files
+/// can still move one by one then, and an empty folder may stay behind.
+fn move_folder(from: &Path, to: &Path) -> Result<()> {
+    remove_empty(to);
+    if fs::rename(from, to).is_ok() { return Ok(()); }
+    move_files(from, to)
+}
+
+/// All of the files, or none.
+fn move_files(from: &Path, to: &Path) -> Result<()> {
+    let files = all_files(from)?;
+    for (done, file) in files.iter().enumerate() {
+        let (old, new) = (from.join(file), to.join(file));
+        let moved = fs::create_dir_all(new.parent().unwrap()).and_then(|_| fs::rename(&old, &new));
+        if let Err(e) = moved {
+            for file in &files[..done] {
+                fs::rename(to.join(file), from.join(file)).map_err(why(format!("Some of the mod's files are now in {}", to.display())))?;
+            }
+            remove_empty(to);
+            return Err(format!("Another program is using {}. Close it and try again. ({e})", old.display()));
+        }
+    }
+    remove_empty(from);
+    Ok(())
+}
+
+/// Removes a folder if there are no files in it.
+fn remove_empty(dir: &Path) {
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        if entry.file_type().is_ok_and(|t| t.is_dir()) { remove_empty(&entry.path()); }
+    }
+    let _ = fs::remove_dir(dir);
 }
 
 /// Every file under `dir`, as paths with forward slashes. Links are not followed.
@@ -310,4 +344,29 @@ fn unpack(zip: &[u8], folder: &str, to: &Path) -> Result<BTreeSet<String>> {
     if !files.contains("Scripts/main.lua") { return Err(format!("The zip doesn't hold {folder}.")); }
     files.remove(FLAG);
     Ok(files)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn moves_all_files_or_none() {
+        let root = std::env::temp_dir().join(format!("imm-move-{}", std::process::id()));
+        let (from, to) = (root.join("from"), root.join("to"));
+        for file in ["a.lua", "Scripts/b.lua", "Scripts/more/c.lua"] {
+            fs::create_dir_all(from.join(file).parent().unwrap()).unwrap();
+            fs::write(from.join(file), file).unwrap();
+        }
+        let before = all_files(&from).unwrap();
+        // Something is in the way of one file.
+        fs::create_dir_all(to.join("Scripts/b.lua/x")).unwrap();
+        fs::write(to.join("Scripts/b.lua/x/y"), "").unwrap();
+        assert!(move_files(&from, &to).unwrap_err().contains("b.lua"));
+        assert_eq!(all_files(&from).unwrap(), before);
+        fs::remove_dir_all(&to).unwrap();
+        move_files(&from, &to).unwrap();
+        assert_eq!((all_files(&to).unwrap().len(), from.exists()), (3, false));
+        fs::remove_dir_all(&root).unwrap();
+    }
 }

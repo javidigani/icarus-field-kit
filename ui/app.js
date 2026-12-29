@@ -28,6 +28,10 @@ async function run(name, args = {}, doing = "Working…") {
   return ok;
 }
 
+// In the player's own browser.
+const openLink = url => window.__TAURI__.core.invoke("call", { name: "open", args: { url } })
+  .catch(error => { close(); message = { bad: true, text: String(error) }; draw(); });
+
 const day = seconds => new Date(seconds * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 
 function draw() {
@@ -40,8 +44,8 @@ function draw() {
   if (view?.icarus && !view.ue4ss) lines.push(el("div", { className: "message" },
     el("p", {}, `The mods need UE4SS ${view.ue4ss_version}, a free mod loader. It adds files next to the game and changes none.`),
     el("button", { className: "go", disabled: !!busy || view.running, onclick: () => run("install_ue4ss", {}, "Installing UE4SS…") }, "Install UE4SS")));
-  if (view?.running) lines.push(el("div", { className: "message" }, el("p", {}, "Icarus is running. Close it to change mods."),
-    el("button", { disabled: !!busy, onclick: () => run("view") }, "Look again")));
+  if (view?.running) lines.push(el("div", { className: "message" }, el("p", {}, view.mods.some(m => m.due) ? "Icarus is running. Close it to let the updates start." : "Icarus is running. Close it to change mods."),
+    el("button", { disabled: !!busy, onclick: () => run("look_again", {}, "Looking for updates to install…") }, "Look again")));
   $("messages").replaceChildren(...lines);
   if (!view) return;
   document.body.classList.toggle("setup", !view.icarus);
@@ -90,11 +94,10 @@ function group(g) {
 
 function row(m) {
   const locked = isLocked();
-  const auto = m.auto ?? view.auto;
   let state, look = "";
   if (m.state === "none") state = m.newest ? "Turn it on to install it" : "No release yet";
-  else if (m.held && m.update) { state = `Staying here, ${m.newest} is out`; }
-  else if (m.update) { state = m.state === "hand" ? `${m.newest} is out` : `${m.newest} is out` + (auto ? ", updates by itself" : ""); look = "new"; }
+  else if (m.held && m.update) state = `Staying here. Update ready: ${m.newest}`;
+  else if (m.update) { state = `Update ready: ${m.newest}` + (m.due && view.running ? ". Installs once Icarus is closed" : ""); look = "new"; }
   else if (m.newest) { state = "Up to date"; look = "fine"; }
   else state = "No release yet";
   return el("div", { className: `mod ${m.state} ${m.on ? "" : "off"}` },
@@ -163,7 +166,7 @@ function update(m) {
   show(el("h2", {}, `Update ${m.name} to ${m.newest}?`),
     m.state === "hand" && el("p", {}, "You installed this copy by hand. The manager keeps a full backup of it, and your labels, lists and settings stay."),
     m.server && el("p", {}, together(m)),
-    notes && el("small", { style: "white-space: pre-line" }, notes),
+    notes && markdown(notes),
     el("div", { className: "foot" }, el("button", { onclick: close }, "Not now"), el("button", { className: "go", onclick: go }, "Update")));
 }
 
@@ -171,14 +174,14 @@ function more(folder) {
   const m = view.mods.find(x => x.folder === folder);
   const locked = isLocked();
   const auto = el("select", { ariaLabel: "Updates for this mod", onchange: async e => {
-    await run("set_auto", { folder, auto: { all: null, yes: true, no: false }[e.target.value] });
+    await run("set_auto", { folder, auto: { all: null, yes: true, no: false }[e.target.value] }, "Saving…");
     more(folder);
   } }, el("option", { value: "all" }, `Same as all mods (${view.auto ? "automatic" : "by hand"})`),
     el("option", { value: "yes" }, "Automatic"), el("option", { value: "no" }, "By hand"));
   auto.value = m.auto === null ? "all" : m.auto ? "yes" : "no";
   show(el("h2", {}, m.name),
     el("div", { className: "row" }, el("div", {}, "Updates", m.held && el("small", {}, "Paused because you chose an older version. Pick a setting here, or press Update, to start again."),
-      m.state === "hand" && el("small", {}, "Start once you have updated this copy with the manager.")), auto),
+      m.state === "hand" && el("small", {}, "You installed this copy by hand. The manager keeps a full backup of it when it updates.")), auto),
     el("h3", {}, "Go back to a copy on this PC"),
     ...(m.backups.length ? m.backups.map(b => el("div", { className: "row" },
       el("div", {}, b.version ?? "Your copy, installed by hand", el("small", {}, "Replaced " + day(b.at))),
@@ -212,7 +215,7 @@ function back(m, b) {
 $("folder").onclick = chooseFolder;
 $("play").onclick = () => run("play", {}, "Updating mods and starting Icarus…");
 $("check").onclick = () => run("check", {}, "Checking for updates…");
-$("auto-all").onchange = e => run("set_auto_all", { auto: e.target.checked });
+$("auto-all").onchange = e => run("set_auto_all", { auto: e.target.checked }, e.target.checked ? "Updating mods…" : "Saving…");
 
 (async () => {
   await run("view", {}, "Looking for Icarus…");

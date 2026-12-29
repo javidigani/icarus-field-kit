@@ -2,7 +2,16 @@
 
 A small Windows app for the Steam game **Icarus** that turns our [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) mods on and off, and keeps them up to date.
 
-**Download:** get `IcarusVanillaPlus-v<version>.zip` from the [latest release](https://github.com/javidigani/icarus-vanilla-plus-mod-manager/releases/latest), extract it into a folder of its own and open `Icarus Vanilla+ Mod Manager.exe`. Windows may warn about an unknown publisher, because the app isn't signed: choose **More info**, then **Run anyway**.
+## Install
+
+1. Download [IcarusVanillaPlus-Setup.exe](https://github.com/javidigani/icarus-vanilla-plus-mod-manager/releases/latest/download/IcarusVanillaPlus-Setup.exe) and run it. Windows may warn about an unknown publisher, because the app isn't signed: choose **More info**, then **Run anyway**.
+2. Open **Icarus Vanilla+ Mod Manager** from the Start menu.
+
+It installs for your Windows account only, so it doesn't ask for administrator rights. To remove it, use **Settings > Apps > Installed apps**. Your mods stay in the game, so turn them off in the manager first if you don't want them any more.
+
+If you had the version from the zip, run the setup file and then delete the folder you extracted. Your settings carry over. If you'd rather not install anything, the [latest release](https://github.com/javidigani/icarus-vanilla-plus-mod-manager/releases/latest) also has a zip with the same app: extract it into a folder of its own and open `Icarus Vanilla+ Mod Manager.exe`.
+
+## What it does
 
 - Searches for Icarus the first time, and asks you to confirm the folder or choose it yourself.
 - Updates itself whenever it opens, from this repo's newest release.
@@ -11,7 +20,7 @@ A small Windows app for the Steam game **Icarus** that turns our [UE4SS](https:/
 - Checks each mod's GitHub releases when it opens, and when you press **Check for updates**.
 - Shows what each mod does in a simulation you can try before you turn it on. It works offline.
 - Turns single mods on and off. The first time you turn one on, it is installed.
-- Updates by itself or by hand, for all mods or per mod.
+- Updates mods by itself or by hand, for all mods or per mod. By itself means whenever the manager opens, checks for updates or starts the game, while Icarus is closed. Copies you installed by hand are updated too, and kept as a backup.
 - Goes back to an earlier version, with the saved files from then or the ones you have now.
 
 It changes files only while Icarus is closed, and only our mods' folders, their saved files and their lines in `mods.txt`. It leaves other mods and an existing UE4SS alone.
@@ -35,8 +44,8 @@ GitHub adds the SHA-256 checksum itself. A download that doesn't match it is not
 
 ## Releasing the manager
 
-1. Raise `version` in `Cargo.toml` and merge that to main.
-2. On GitHub, open **Actions > Release** and press **Run workflow**. It builds the app and makes a draft release.
+1. Raise `version` in `Cargo.toml` and merge that to main. Versions are major.minor.revision: major when something players have stops working, minor for new features, revision for fixes only.
+2. On GitHub, open **Actions > Release** and press **Run workflow**. It builds the installer and the zip and makes a draft release. Copies update themselves from the zip, installed ones too, so a release always needs both.
 3. Open the draft under **Releases** and publish it. Copies that are already out there update themselves the next time they open.
 
 Players' copies can only see releases while this repo is public.
@@ -59,18 +68,18 @@ rustup target add x86_64-pc-windows-gnu          # on Linux, with mingw-w64
 cargo build --release -p icarus-vanilla-plus-mod-manager --target x86_64-pc-windows-gnu
 ```
 
-A build made on Linux needs `WebView2Loader.dll` next to the exe. The GitHub builds don't. On every pull request, GitHub runs the tests on Windows, and uses the real app in a test kit, its update of itself included. `icarus-vanilla-plus-mod-manager.exe --test <test kit>` works on the kit's pretend Icarus folder and pretend releases.
+`npx @tauri-apps/cli@2 build --bundles nsis` makes the installer. An app built on Linux needs `WebView2Loader.dll` next to the exe. The GitHub builds don't. On every pull request, GitHub runs the tests on Windows, installs the real app, uses it in a test kit, its update of itself included, and uninstalls it. `icarus-vanilla-plus-mod-manager.exe --test <test kit>` works on the kit's pretend Icarus folder and pretend releases.
 
 | Folder | What it does |
 | --- | --- |
 | `core/` | All file and network work, with its tests |
-| `app/` | The Windows app around it, built with Tauri |
+| `app/` | The Windows app around it, built with Tauri, and the installer's pictures and extra steps |
 | `ui/` | The window. Its pictures are small copies of the repo images, made by `tools/make_images.py` |
 | `sims/` | The mods' simulations |
 | `tools/`, `tests/` | The test kit and the window test |
 
-The fonts in `ui/fonts` are Oxanium and Saira, under the SIL Open Font License.
+The fonts in `ui/fonts` are Oxanium and Saira, under the SIL Open Font License. `ui/lib/marked.js` is [marked](https://github.com/markedjs/marked), under the MIT License. It reads the Markdown in release notes.
 
 ## License
 
-Apache License 2.0, see [LICENSE](LICENSE). It does not cover the fonts, which have their own license above.
+Apache License 2.0, see [LICENSE](LICENSE). It does not cover the fonts and marked, which have their own licenses above.

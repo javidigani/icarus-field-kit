@@ -28,11 +28,11 @@ jobs:
           restore-keys: windows-${{ hashFiles('Cargo.lock') }}-
       - name: Test installing, updating and going back
         run: cargo test -p manager-core -- --include-ignored
-      - name: Build the app, and a pretend newer version of it
+      - name: Build the installer, and a pretend newer version of the app
         run: |
-          cargo build --release -p icarus-vanilla-plus-mod-manager
+          npx -y @tauri-apps/cli@2 build --bundles nsis
           mkdir -p try/newer
-          cp target/release/icarus-vanilla-plus-mod-manager.exe try/app.exe
+          cp target/release/bundle/nsis/*-setup.exe try/setup.exe
           sed -i 's/^version = ".*"/version = "99.0.0"/' Cargo.toml
           cargo build --release -p icarus-vanilla-plus-mod-manager
           cp target/release/icarus-vanilla-plus-mod-manager.exe try/newer/
@@ -49,16 +49,17 @@ jobs:
           done
           curl -sfL -o try/UE4SS_v4.0.0.zip https://github.com/UE4SS-RE/RE-UE4SS/releases/download/v4.0.0/UE4SS_v4.0.0.zip
           python tools/make_test_kit.py try/repos try/UE4SS_v4.0.0.zip try/kit try/newer/icarus-vanilla-plus-mod-manager.exe 99.0.0
-      - name: Use the real app
+      - name: Install it, use it and uninstall it
+        shell: pwsh
         run: |
           mkdir try/shots
           npm install --no-save --no-package-lock playwright
-          node tests/window.js try/kit try/shots --app try/app.exe 99.0.0
+          ./tests/installed.ps1 try/setup.exe try/kit try/shots 99.0.0
       - name: Show what was on the screen
         if: failure()
         shell: pwsh
         run: |
-          Get-CimInstance Win32_Process -Filter "Name like '%app%' or Name like '%webview%'" | Select-Object ProcessId, Name, CommandLine | Format-List | Out-String -Width 400
+          Get-CimInstance Win32_Process -Filter "Name like '%Icarus%' or Name like '%webview%'" | Select-Object ProcessId, Name, CommandLine | Format-List | Out-String -Width 400
           Get-ChildItem try, try/kit, try/kit/manager-settings -ErrorAction SilentlyContinue | Select-Object FullName, Length | Format-Table | Out-String -Width 200
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $b = [System.Windows.Forms.SystemInformation]::VirtualScreen

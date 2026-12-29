@@ -64,6 +64,8 @@ pub struct ModView {
     pub on: bool,
     pub newest: Option<String>,
     pub update: bool,
+    /// The update will be installed without asking, once Icarus is closed.
+    pub due: bool,
     pub auto: Option<bool>,
     pub held: bool,
     pub releases: Vec<Release>,
@@ -188,6 +190,7 @@ impl Manager {
             state: if !there { "none" } else if current.is_some() { "managed" } else { "hand" },
             version: current.filter(|_| there),
             on: place.zip(folder).is_some_and(|(p, f)| switch::is_on(&p.mods(), f)),
+            due: update && !choice.held && choice.auto.unwrap_or(self.saved.auto),
             newest, update,
             auto: choice.auto,
             held: choice.held,
@@ -252,12 +255,10 @@ impl Manager {
         self.save()
     }
 
-    /// Updates every mod that is set to update by itself. Copies installed by hand are left for
-    /// the player to update once, and so are mods they went back on. Returns names and problems.
+    /// Updates every mod that is set to update by itself, copies installed by hand included: those
+    /// stay as a backup. Not the mods that the player went back on. Returns names and problems.
     pub fn auto_update(&mut self) -> (Vec<String>, Vec<String>) {
-        let due: Vec<ModView> = self.view().mods.into_iter()
-            .filter(|m| m.state == "managed" && m.update && !m.held && m.auto.unwrap_or(self.saved.auto))
-            .collect();
+        let due: Vec<ModView> = self.view().mods.into_iter().filter(|m| m.due).collect();
         let (mut done, mut failed) = (Vec::new(), Vec::new());
         for m in due {
             match self.install(m.info.folder, None) {
