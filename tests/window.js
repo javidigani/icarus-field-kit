@@ -23,13 +23,17 @@ async function openApp() {
   spawn(app, ["--test", kit], { stdio: "ignore", detached: true,
     env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` } });
   // It updates itself and starts again, so keep looking until the newer version answers.
+  let last = "";
+  const saw = what => { if (what !== last) console.log("waiting for the app:", last = what); };
   for (const end = Date.now() + 60000; Date.now() < end; await new Promise(r => setTimeout(r, 500))) {
     try {
       const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 5000 });
       const page = browser.contexts()[0].pages()[0];
-      if ((await page.locator("#version").innerText({ timeout: 2000 })) === "Version " + newer) { watch(page); return { browser, page }; }
+      const text = await page.locator("body").innerText({ timeout: 2000 });
+      if (text.includes("Version " + newer)) { watch(page); return { browser, page }; }
+      saw(text.replace(/\s+/g, " ").slice(0, 300));
       await browser.close();
-    } catch { /* not open yet, or just closing */ }
+    } catch (e) { saw(String(e).split("\n")[0]); } // not open yet, or just closing
   }
   throw new Error("the updated app did not open");
 }
