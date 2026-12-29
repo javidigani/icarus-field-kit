@@ -45,6 +45,9 @@ pub struct View {
     /// Until a folder is confirmed: where Icarus seems to be.
     pub found: Vec<PathBuf>,
     pub own_version: &'static str,
+    /// The manager's newest version, if the last check found out. None: not checked, or it failed.
+    pub own_newest: Option<String>,
+    pub own_update: bool,
     pub groups: &'static [catalog::Group],
     pub ue4ss: bool,
     pub ue4ss_version: &'static str,
@@ -77,6 +80,7 @@ pub struct Manager {
     source: Source,
     saved: Saved,
     running: fn() -> Result<bool>,
+    own_newest: Option<String>,
 }
 
 impl Manager {
@@ -84,7 +88,7 @@ impl Manager {
     pub fn new(home: &Path, source: Source) -> Self {
         let file = home.join("settings.json");
         let saved = fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        let mut me = Self { file, source, saved, running: game::running };
+        let mut me = Self { file, source, saved, running: game::running, own_newest: None };
         // The player may have moved the game since. Then it is searched and confirmed again.
         if !me.saved.icarus.as_deref().is_some_and(game::is_icarus) { me.saved.icarus = None; }
         me
@@ -161,6 +165,8 @@ impl Manager {
             icarus: self.saved.icarus.clone(),
             found: if self.saved.icarus.is_none() { self.search() } else { Vec::new() },
             own_version: OWN_VERSION,
+            own_update: self.own_newest.as_deref().is_some_and(|new| version(new) > version(OWN_VERSION)),
+            own_newest: self.own_newest.clone(),
             groups: catalog::GROUPS,
             ue4ss: place.is_some(),
             ue4ss_version: UE4SS_VERSION,
@@ -202,11 +208,14 @@ impl Manager {
     /// Asks GitHub for each mod's releases. A mod without any is a normal answer. When GitHub can't
     /// be asked, that is so for every mod: the last known releases and the last time stay.
     pub fn check(&mut self) -> Result<()> {
+        self.own_newest = None;
+        let failed = |e| format!("Could not check for updates. {e}");
         for info in catalog::MODS {
-            let releases = self.source.list(info.repo, info.folder)
-                .map_err(|e| format!("Could not check for updates. {e}"))?;
+            let releases = self.source.list(info.repo, info.folder).map_err(failed)?;
             self.saved.checked.insert(info.folder.into(), Checked { releases });
         }
+        let own = self.source.list(catalog::OWN_REPO, catalog::OWN_ZIP).map_err(failed)?;
+        self.own_newest = Some(own.into_iter().find(|r| !r.prerelease).map_or(OWN_VERSION.into(), |r| r.version));
         self.saved.checked_at = now();
         self.save()
     }

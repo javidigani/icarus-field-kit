@@ -56,6 +56,9 @@ function draw() {
   $("check").disabled = !!busy;
   $("auto-all").checked = view.auto;
   $("auto-all").disabled = !!busy;
+  $("own").textContent = view.own_update ? "Update ready: " + view.own_newest : (view.own_newest ? "Latest: " : "Version ") + view.own_version;
+  $("own").title = view.own_update ? "The manager installs it the next time it opens." : "";
+  $("own").className = view.own_update ? "new" : view.own_newest ? "fine" : "";
   $("checked").textContent = view.checked_at ? "Checked " + new Date(view.checked_at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "medium" }) : "Not checked yet";
   const focus = document.activeElement?.id;
   $("mods").replaceChildren(...(view.icarus ? view.groups.map(group) : [setup()]));

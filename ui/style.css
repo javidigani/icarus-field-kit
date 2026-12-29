@@ -21,7 +21,11 @@ p { margin: 0; }
 body > header { display: flex; align-items: center; gap: 20px; padding: 16px 24px; }
 #where { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--dim); }
 #bar { display: flex; align-items: center; gap: 16px; padding: 10px 24px; background: rgb(15 16 14 / .6); border-block: 1px solid var(--line); }
-#checked { margin-left: auto; color: var(--dim); font-size: 13px; }
+#status { margin-left: auto; text-align: right; line-height: 1.3; }
+#own { display: block; font: 700 15px/1.3 Oxanium, sans-serif; }
+#own.fine { color: var(--green); }
+#own.new { color: var(--amber); }
+#checked { color: var(--dim); font-size: 11px; }
 main { flex: 1; overflow-y: auto; padding: 20px 24px 4px; scrollbar-color: var(--line) transparent; }
 #play { margin-left: auto; }
 #folder { padding: 4px 10px; font-size: 12px; }
