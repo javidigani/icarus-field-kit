@@ -4,7 +4,7 @@
 //! ue4ss/Mods/<Folder>/mod-manager.json   which version is installed, and which files came with it
 //! ue4ss/Mods/<Folder>_*                  files the mod saves beside its folder
 //! ue4ss/IcarusVanillaPlus/backups/<Folder>/<id>/{info.json, mod/, kept/}
-use crate::{switch, why, Result};
+use crate::{catalog::ModInfo, switch, why, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
@@ -31,6 +31,8 @@ pub struct Backup {
     /// None: a copy that was installed by hand.
     pub version: Option<String>,
     pub at: u64,
+    /// The folder it was in, which is the old name for a copy from before the rename.
+    pub folder: String,
 }
 
 /// What happens to a player's saved labels, lists and settings when going back.
@@ -47,9 +49,14 @@ pub struct Place { pub ue4ss: PathBuf }
 impl Place {
     pub fn mods(&self) -> PathBuf { self.ue4ss.join("Mods") }
     fn own(&self) -> PathBuf { self.ue4ss.join("IcarusVanillaPlus") }
-    fn backups_of(&self, folder: &str) -> PathBuf { self.own().join("backups").join(folder) }
+    fn backups_of(&self, info: &ModInfo) -> PathBuf { self.own().join("backups").join(info.folder) }
 
-    pub fn installed(&self, folder: &str) -> bool { self.mods().join(folder).join("Scripts").is_dir() }
+    fn has(&self, folder: &str) -> bool { !folder.is_empty() && self.mods().join(folder).join("Scripts").is_dir() }
+
+    /// The folder the mod is in now: under its name, or else under its name from before the rename.
+    pub fn folder(&self, info: &ModInfo) -> Option<&'static str> {
+        [info.folder, info.old_folder].into_iter().find(|f| self.has(f))
+    }
     pub fn marker(&self, folder: &str) -> Option<Marker> { read_marker(&self.mods().join(folder)) }
 
     /// Files the mod keeps beside its folder.
@@ -65,8 +72,8 @@ impl Place {
         Ok(found)
     }
 
-    pub fn backups(&self, folder: &str) -> Vec<Backup> {
-        let mut all: Vec<Backup> = fs::read_dir(self.backups_of(folder)).into_iter().flatten().flatten()
+    pub fn backups(&self, info: &ModInfo) -> Vec<Backup> {
+        let mut all: Vec<Backup> = fs::read_dir(self.backups_of(info)).into_iter().flatten().flatten()
             .filter_map(|e| serde_json::from_str(&fs::read_to_string(e.path().join("info.json")).ok()?).ok())
             .collect();
         all.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| b.id.cmp(&a.id)));
@@ -81,33 +88,34 @@ impl Place {
         Ok(dir)
     }
 
-    pub fn install(&self, folder: &str, version: &str, zip: &[u8]) -> Result<()> {
+    pub fn install(&self, info: &ModInfo, version: &str, zip: &[u8]) -> Result<()> {
         let staging = self.staging()?;
-        let files = unpack(zip, folder, &staging)?;
-        let new = staging.join(folder);
-        let old = self.mods().join(folder);
-        if old.exists() {
+        let files = unpack(zip, info.folder, &staging)?;
+        let new = staging.join(info.folder);
+        if let Some(current) = self.folder(info) {
+            let old = self.mods().join(current);
             for file in player_files(&old)? {
                 if !files.contains(&file) { copy(&old.join(&file), &new.join(&file))?; }
             }
         }
         write_json(&new.join(MARKER), &Marker { version: version.into(), files })?;
-        self.swap(folder, &new)?;
-        Ok(())
+        self.swap(info, info.folder, &new)
     }
 
-    pub fn go_back(&self, folder: &str, id: &str, data: Data) -> Result<()> {
-        let backup = self.backups(folder).into_iter().find(|b| b.id == id).ok_or("That copy is gone.")?;
-        let from = self.backups_of(folder).join(&backup.id);
+    pub fn go_back(&self, info: &ModInfo, id: &str, data: Data) -> Result<()> {
+        let backup = self.backups(info).into_iter().find(|b| b.id == id).ok_or("That copy is gone.")?;
+        let from = self.backups_of(info).join(&backup.id);
         let then = from.join("mod");
         let marker = read_marker(&then);
-        let new = self.staging()?.join(folder);
+        // Back under the name it had, because its code looks for its saved files under that name.
+        let target = [info.folder, info.old_folder].into_iter().find(|f| *f == backup.folder).ok_or("That copy can't be used.")?;
+        let new = self.staging()?.join(target);
         for file in all_files(&then)? {
             let packaged = marker.as_ref().map_or(true, |m| m.files.contains(&file) || file == MARKER);
             if packaged || data == Data::Then { copy(&then.join(&file), &new.join(&file))?; }
         }
-        let current = self.mods().join(folder);
-        if data == Data::Keep && current.exists() {
+        if let (Data::Keep, Some(current)) = (data, self.folder(info)) {
+            let current = self.mods().join(current);
             for file in player_files(&current)? {
                 if marker.as_ref().is_some_and(|m| m.files.contains(&file)) { continue; }
                 copy(&current.join(&file), &new.join(&file))?;
@@ -121,48 +129,66 @@ impl Place {
                 kept.push((file, bytes));
             }
         }
-        self.swap(folder, &new)?;
+        self.swap(info, target, &new)?;
         if data == Data::Then {
             let failed = "The older version is in place, but its saved files could not all be put back";
-            for file in self.kept(folder)? { fs::remove_file(file).map_err(why(failed))?; }
+            for file in self.kept(target)? { fs::remove_file(file).map_err(why(failed))?; }
             for (file, bytes) in kept { fs::write(self.mods().join(file), bytes).map_err(why(failed))?; }
         }
         Ok(())
     }
 
-    /// Takes the mod out. Its saved files stay where they are.
-    pub fn remove(&self, folder: &str) -> Result<()> {
-        switch::set(&self.mods(), folder, false)?;
-        self.back_up(folder)?;
-        self.prune(folder);
-        Ok(())
-    }
-
-    /// Puts `new` in the mod's place and keeps it on or off as it was. A new mod starts on.
-    fn swap(&self, folder: &str, new: &Path) -> Result<()> {
+    /// Puts `new` in place as the folder `target`, and keeps the mod on or off as it was. A new mod
+    /// starts on. Copies under the mod's other name move out too, or UE4SS would run both.
+    fn swap(&self, info: &ModInfo, target: &'static str, new: &Path) -> Result<()> {
         let mods = self.mods();
-        let live = mods.join(folder);
-        let on = !live.exists() || switch::is_on(&mods, folder);
-        let backup = if live.exists() { Some(self.back_up(folder)?) } else { None };
-        if let Err(e) = fs::rename(new, &live) {
-            if let Some(dir) = backup {
-                fs::rename(dir.join("mod"), &live)
+        let there: Vec<&str> = [info.folder, info.old_folder].into_iter()
+            .filter(|f| !f.is_empty() && mods.join(f).exists()).collect();
+        let on = there.is_empty() || there.iter().any(|f| switch::is_on(&mods, f));
+        let mut moved: Vec<(&str, PathBuf)> = Vec::new();
+        let placed = (|| {
+            for folder in &there { moved.push((folder, self.back_up(info, folder)?)); }
+            fs::rename(new, mods.join(target)).map_err(why("Could not put the new version in place"))
+        })();
+        if let Err(e) = placed {
+            for (folder, dir) in moved {
+                fs::rename(dir.join("mod"), mods.join(folder))
                     .map_err(why(format!("The change failed. Your mod is safe in {}", dir.display())))?;
                 let _ = fs::remove_dir_all(dir);
             }
-            return Err(format!("Could not put the new version in place, so nothing changed: {e}"));
+            return Err(format!("{e}. Nothing was changed."));
         }
-        switch::set(&mods, folder, on)?;
-        self.prune(folder);
+        for other in there.iter().filter(|f| **f != target) { switch::set(&mods, other, false)?; }
+        for other in [info.folder, info.old_folder] {
+            if !other.is_empty() && other != target { self.rename_kept(info, other, target)?; }
+        }
+        switch::set(&mods, target, on)?;
+        self.prune(info);
         Ok(())
     }
 
-    /// Moves the mod's folder into a new backup, with copies of its saved files.
-    fn back_up(&self, folder: &str) -> Result<PathBuf> {
+    /// Gives saved files from under the mod's other name the name its code now looks for. A file
+    /// that already has that name wins, and the other one is kept in the manager's folder.
+    fn rename_kept(&self, info: &ModInfo, other: &str, target: &str) -> Result<()> {
+        for file in self.kept(other)? {
+            let name = file.file_name().unwrap().to_string_lossy().into_owned();
+            let mut to = self.mods().join(format!("{target}{}", &name[other.len()..]));
+            if to.exists() {
+                let spare = self.own().join("replaced-files").join(info.folder);
+                fs::create_dir_all(&spare).map_err(why("Could not make a folder"))?;
+                to = spare.join(format!("{}-{name}", now()));
+            }
+            fs::rename(&file, &to).map_err(why(format!("Could not rename {name}")))?;
+        }
+        Ok(())
+    }
+
+    /// Moves one of the mod's folders into a new backup, with copies of its saved files.
+    fn back_up(&self, info: &ModInfo, folder: &str) -> Result<PathBuf> {
         let live = self.mods().join(folder);
         let version = self.marker(folder).map(|m| m.version);
         let at = now();
-        let home = self.backups_of(folder);
+        let home = self.backups_of(info);
         let label = version.as_deref().unwrap_or("by-hand");
         let id = (0..).map(|n| format!("{at}-{n}-{label}")).find(|id| !home.join(id).exists()).unwrap();
         let dir = home.join(&id);
@@ -171,7 +197,7 @@ impl Place {
             for file in self.kept(folder)? {
                 copy(&file, &dir.join("kept").join(file.file_name().unwrap()))?;
             }
-            write_json(&dir.join("info.json"), &Backup { id, version, at })?;
+            write_json(&dir.join("info.json"), &Backup { id, version, at, folder: folder.into() })?;
             fs::rename(&live, dir.join("mod"))
                 .map_err(why("Could not move the mod's folder. Close Icarus and any window that shows the folder"))
         })();
@@ -183,9 +209,9 @@ impl Place {
     }
 
     /// Copies installed by hand are never dropped, because they can't be downloaded again.
-    fn prune(&self, folder: &str) {
-        for old in self.backups(folder).into_iter().filter(|b| b.version.is_some()).skip(KEEP_BACKUPS) {
-            let _ = fs::remove_dir_all(self.backups_of(folder).join(old.id));
+    fn prune(&self, info: &ModInfo) {
+        for old in self.backups(info).into_iter().filter(|b| b.version.is_some()).skip(KEEP_BACKUPS) {
+            let _ = fs::remove_dir_all(self.backups_of(info).join(old.id));
         }
     }
 }
@@ -247,7 +273,7 @@ fn player_files(dir: &Path) -> Result<Vec<String>> {
         .collect())
 }
 
-fn unpack_with(zip: &[u8], mut target: impl FnMut(&Path) -> Result<Option<PathBuf>>) -> Result<()> {
+pub(crate) fn unpack_with(zip: &[u8], mut target: impl FnMut(&Path) -> Result<Option<PathBuf>>) -> Result<()> {
     let bad = "The zip can't be read";
     let mut archive = zip::ZipArchive::new(io::Cursor::new(zip)).map_err(why(bad))?;
     let mut left = MAX_UNPACKED;

@@ -1,46 +1,122 @@
-// Drives the real window code against the real manager-core, in a test kit.
+// Drives the window in a test kit, for real installs, updates and going back.
+//
 // node tests/window.js <test kit> <folder for screenshots>
+//     the window code in Chromium against the real manager-core
+// node tests/window.js <test kit> <folder for screenshots> --app <app.exe> <version it updates itself to>
+//     the real app, on Windows
 const { chromium } = require("playwright");
 const { spawn } = require("child_process");
 const { createInterface } = require("readline");
 const fs = require("fs"), path = require("path"), assert = require("assert");
 const [kit, shots] = process.argv.slice(2).map(p => path.resolve(p));
+const app = process.argv[4] === "--app" && path.resolve(process.argv[5]), newer = process.argv[6];
 const mods = path.join(kit, "Icarus/Icarus/Binaries/Win64/ue4ss/Mods");
+const problems = [], outside = [];
 
-(async () => {
+function watch(page) {
+  page.on("pageerror", e => problems.push(String(e)));
+  page.on("console", m => m.type() === "error" && problems.push(m.text()));
+}
+
+async function openApp() {
+  const port = 9333;
+  spawn(app, ["--test", kit], { stdio: "ignore", detached: true,
+    env: { ...process.env, TEST_PORT: port } });
+  // It updates itself and starts again, so keep looking until the newer version answers.
+  let last = "";
+  const saw = what => { if (what !== last) console.log("waiting for the app:", last = what); };
+  for (const end = Date.now() + 60000; Date.now() < end; await new Promise(r => setTimeout(r, 500))) {
+    try {
+      const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 5000 });
+      const page = browser.contexts()[0].pages()[0];
+      const text = await page.locator("body").innerText({ timeout: 2000 });
+      if (text.includes("Version " + newer)) { watch(page); return { browser, page }; }
+      saw(text.replace(/\s+/g, " ").slice(0, 300));
+      await browser.close();
+    } catch (e) { saw(String(e).split("\n")[0]); } // not open yet, or just closing
+  }
+  throw new Error("the updated app did not open");
+}
+
+async function openInChromium() {
   const bridge = spawn(path.join(__dirname, "../target/debug/examples/bridge"), [kit], { stdio: ["pipe", "pipe", "inherit"] });
   const waiting = [];
   createInterface({ input: bridge.stdout }).on("line", line => waiting.shift()(JSON.parse(line)));
   const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1080, height: 760 }, deviceScaleFactor: 2 });
-  const problems = [];
-  page.on("pageerror", e => problems.push(String(e)));
-  page.on("console", m => m.type() === "error" && problems.push(m.text()));
+  // At a device scale of 2, Playwright lays out frames from another address at half their size.
+  const page = await browser.newPage({ viewport: { width: 1080, height: 760 } });
+  watch(page);
   await page.exposeFunction("bridge", ask => new Promise(done => { waiting.push(done); bridge.stdin.write(JSON.stringify(ask) + "\n"); }));
   await page.addInitScript(() => {
-    window.__TAURI__ = { core: { invoke: async (_, ask) => { const a = await window.bridge(ask); if (a.err) throw a.err; return a.ok; } } };
+    window.__TAURI__ = { core: { invoke: async (_, ask) => {
+      if (ask.name === "update_self") ask = { name: "view", args: {} }; // the app does this one itself
+      const a = await window.bridge(ask); if (a.err) throw a.err; return a.ok;
+    } } };
   });
+  // Stands in for the app's own sim: address, with the same rules.
+  const csp = fs.readFileSync(path.join(__dirname, "../app/simulation-csp.txt"), "utf8").trim();
+  await page.route(/^(?!file:|data:|blob:)/, route => {
+    const url = new URL(route.request().url());
+    const file = path.join(__dirname, "../sims", path.basename(url.pathname) + ".html");
+    if (url.hostname !== "sim.localhost" || !fs.existsSync(file)) { outside.push(url.href); return route.abort(); }
+    return route.fulfill({ body: fs.readFileSync(file), contentType: "text/html; charset=utf-8", headers: { "Content-Security-Policy": csp } });
+  });
+  await page.goto("file://" + path.join(__dirname, "../ui/index.html"));
+  return { browser, page, stop: () => bridge.stdin.end() };
+}
+
+(async () => {
+  const { browser, page, stop } = await (app ? openApp() : openInChromium());
   const shot = name => page.screenshot({ path: path.join(shots, name + ".png") });
   const mod = name => page.locator(".mod", { has: page.getByRole("heading", { name }) });
   const button = (where, name) => where.getByRole("button", { name, exact: true });
   const dialog = page.locator("dialog");
-  const idle = () => page.waitForFunction(() => !document.querySelector("#check").disabled);
+  const idle = () => page.waitForFunction(() => view.icarus && !busy);
 
-  await page.goto("file://" + path.join(__dirname, "../ui/index.html"));
+  if (app) await page.getByText(`The manager updated itself to ${newer}.`).waitFor();
+  await page.getByText("Is this your Icarus?").waitFor(); await page.waitForTimeout(300);
+  await shot("0-confirm-folder");
+  assert(await page.getByText(path.join(kit, "Icarus"), { exact: true }).isVisible());
+  await button(page, "Yes, use this folder").click();
   await page.getByText("Checked ").waitFor(); await idle();
+  const checked = await page.locator("#checked").innerText();
+  await page.waitForTimeout(1100);
+  await button(page, "Check for updates").click(); await idle();
+  assert.notEqual(await page.locator("#checked").innerText(), checked, "the time of the check moves on");
   await shot("1-first-open");
 
-  await button(mod("Minimap"), "Install").click(); await idle();
+  // Look at every simulation, then turn on the first mod from there.
+  const sim = page.locator("#sim");
+  await button(mod("Minimap"), "Try it").click();
+  for (const [width, height] of [[1080, 760], [760, 520]]) {
+    await page.setViewportSize({ width, height });
+    for (const folder of fs.readdirSync(path.join(__dirname, "../sims")).map(f => f.replace(".html", ""))) {
+      const title = await sim.locator("h2").innerText();
+      const handle = await sim.locator("iframe").elementHandle();
+      const frame = await handle.contentFrame();
+      await frame.waitForLoadState("load"); await page.waitForTimeout(400);
+      const size = await frame.evaluate(() => ({ h: document.documentElement.scrollHeight - innerHeight, w: document.documentElement.scrollWidth - innerWidth, inner: innerWidth + "x" + innerHeight + "@" + devicePixelRatio }));
+      console.log(`${width}x${height} ${title}: ${size.h} px too tall, ${size.w} px too wide, area ${size.inner}`);
+      assert(size.w <= 0 && size.h <= 0, title + " doesn't fit");
+      await shot(`sim-${width}-${title.replace(/ /g, "-")}`);
+      await button(sim, "Next mod").click();
+    }
+  }
+  await page.setViewportSize({ width: 1080, height: 760 });
+  await button(sim, "Turn on").click();
+  await sim.getByText("On", { exact: true }).waitFor(); await idle();
+  await button(sim, "Close").click();
   assert.match(await mod("Minimap").innerText(), /0\.2\.0[\s\S]*Up to date/);
 
   await button(mod("Box Sorting"), "Update").click();
   await shot("2-take-over");
   await button(dialog, "Update").click(); await idle();
-  assert.equal(fs.readFileSync(path.join(mods, "IcarusDumpBox/boxes_TEST.txt"), "utf8"), "made-up labels\n");
+  assert.equal(fs.readFileSync(path.join(mods, "IcarusVanillaPlus_BoxSorting/boxes_TEST.txt"), "utf8"), "made-up labels\n");
   assert.match(await mod("Box Sorting").innerText(), /0\.2\.0/);
+  assert(!fs.existsSync(path.join(mods, "IcarusDumpBox")), "the copy under the old name is gone");
 
   await mod("Minimap").locator(".switch").click(); await idle();
-  assert(!fs.existsSync(path.join(mods, "IcarusMinimapBridge/enabled.txt")));
+  assert(!fs.existsSync(path.join(mods, "IcarusVanillaPlus_Minimap/enabled.txt")));
 
   await button(mod("Cairn Atlas"), "Versions").click();
   await dialog.locator(".row", { hasText: "0.1.0" }).getByRole("button", { name: "Install" }).click();
@@ -61,11 +137,20 @@ const mods = path.join(kit, "Icarus/Icarus/Binaries/Win64/ue4ss/Mods");
   await shot("5-go-back");
   await dialog.getByRole("button", { name: /Use the saved files from then/ }).click(); await idle();
   assert.match(await mod("Box Sorting").innerText(), /By hand/);
+  assert(fs.existsSync(path.join(mods, "IcarusDumpBox")) && !fs.existsSync(path.join(mods, "IcarusVanillaPlus_BoxSorting")));
+
+  await mod("Icon Bar").locator(".switch").click(); await idle();
+  assert(fs.existsSync(path.join(mods, "IcarusVanillaPlus_ModBar/enabled.txt")));
+  await mod("Icon Bar").scrollIntoViewIfNeeded();
+  assert.equal(await page.evaluate(() => { scrollTo(0, 9999); return scrollY; }), 0, "only the list scrolls, not the window");
+  await shot("7-icon-bar");
 
   await page.setViewportSize({ width: 760, height: 520 });
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scrolling");
   await shot("6-small-window");
+  assert.deepEqual(outside, [], "a simulation asked for something outside its file");
   assert.deepEqual(problems, []);
   console.log("window test passed");
-  await browser.close(); bridge.stdin.end();
+  await browser.close(); stop?.();
+  process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

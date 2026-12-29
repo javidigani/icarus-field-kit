@@ -39,17 +39,33 @@ pub fn find_in_steam(steam: &Path) -> Option<PathBuf> {
         .find(|p| is_icarus(p))
 }
 
+/// Places where Icarus seems to be installed, for the player to confirm. Asks Steam first, and
+/// only looks in the usual folders of each drive when Steam doesn't know.
 #[cfg(windows)]
-pub fn find() -> Option<PathBuf> {
-    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
-    let steam: String = RegKey::predef(HKEY_CURRENT_USER)
-        .open_subkey("Software\\Valve\\Steam").ok()?
-        .get_value("SteamPath").ok()?;
-    find_in_steam(Path::new(&steam))
+pub fn search() -> Vec<PathBuf> {
+    use winreg::{enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}, RegKey};
+    let steam = |root, key: &str, value: &str| -> Option<PathBuf> {
+        let path: String = RegKey::predef(root).open_subkey(key).ok()?.get_value(value).ok()?;
+        find_in_steam(Path::new(&path.replace('/', "\\")))
+    };
+    steam(HKEY_CURRENT_USER, "Software\\Valve\\Steam", "SteamPath")
+        .or_else(|| steam(HKEY_LOCAL_MACHINE, "SOFTWARE\\WOW6432Node\\Valve\\Steam", "InstallPath"))
+        .map(|p| vec![p])
+        .unwrap_or_else(|| in_usual_folders(('C'..='Z').map(|d| PathBuf::from(format!("{d}:\\")))))
 }
 
 #[cfg(not(windows))]
-pub fn find() -> Option<PathBuf> { None }
+pub fn search() -> Vec<PathBuf> { Vec::new() }
+
+pub fn in_usual_folders(drives: impl Iterator<Item = PathBuf>) -> Vec<PathBuf> {
+    const USUAL: [&str; 6] = ["SteamLibrary", "Steam", "Program Files (x86)/Steam", "Program Files/Steam",
+        "Games/Steam", "Games/SteamLibrary"];
+    drives.flat_map(|drive| USUAL.map(|library| {
+        let mut path = drive.clone();
+        path.extend(library.split('/').chain(["steamapps", "common", "Icarus"]));
+        path
+    })).filter(|p| is_icarus(p)).collect()
+}
 
 /// An error means it could not be told, and callers must not change files then.
 #[cfg(windows)]

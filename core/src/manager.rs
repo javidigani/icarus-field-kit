@@ -1,14 +1,14 @@
 //! What the window shows and does.
 use crate::{
     catalog::{self, ModInfo},
-    game, install::{self, now, Backup, Data, Place},
+    game, own, install::{self, now, Backup, Data, Place},
     releases::{version, Release, Source},
     switch, why, Result,
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, path::{Path, PathBuf}};
 
-const CHECK_AGAIN_AFTER: u64 = 15 * 60;
+pub const OWN_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const UE4SS_VERSION: &str = "4.0.0";
 const UE4SS_URL: &str = "https://github.com/UE4SS-RE/RE-UE4SS/releases/download/v4.0.0/UE4SS_v4.0.0.zip";
 const UE4SS_SHA256: &str = "251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c81e45";
@@ -16,10 +16,14 @@ const UE4SS_SHA256: &str = "251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Saved {
+    /// Only a folder that the player confirmed.
+    #[serde(rename = "confirmed")]
     icarus: Option<PathBuf>,
     auto: bool,
     mods: BTreeMap<String, Choice>,
     checked: BTreeMap<String, Checked>,
+    /// When GitHub last answered for every mod.
+    checked_at: u64,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -33,11 +37,15 @@ struct Choice {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
-struct Checked { at: u64, releases: Vec<Release>, error: Option<String> }
+struct Checked { releases: Vec<Release> }
 
 #[derive(Serialize)]
 pub struct View {
     pub icarus: Option<PathBuf>,
+    /// Until a folder is confirmed: where Icarus seems to be.
+    pub found: Vec<PathBuf>,
+    pub own_version: &'static str,
+    pub groups: &'static [catalog::Group],
     pub ue4ss: bool,
     pub ue4ss_version: &'static str,
     pub running: bool,
@@ -60,7 +68,6 @@ pub struct ModView {
     pub held: bool,
     pub releases: Vec<Release>,
     pub backups: Vec<Backup>,
-    pub error: Option<String>,
 }
 
 pub struct Manager {
@@ -76,9 +83,8 @@ impl Manager {
         let file = home.join("settings.json");
         let saved = fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         let mut me = Self { file, source, saved, running: game::running };
-        if !me.saved.icarus.as_deref().is_some_and(game::is_icarus) && !me.is_test() {
-            me.saved.icarus = game::find();
-        }
+        // The player may have moved the game since. Then it is searched and confirmed again.
+        if !me.saved.icarus.as_deref().is_some_and(game::is_icarus) { me.saved.icarus = None; }
         me
     }
 
@@ -94,14 +100,39 @@ impl Manager {
         fs::rename(&new, &self.file).map_err(why(failed))
     }
 
+    fn search(&self) -> Vec<PathBuf> {
+        match &self.source {
+            Source::GitHub => game::search(),
+            Source::Folder(releases) => releases.parent().map(|kit| kit.join("Icarus"))
+                .filter(|p| game::is_icarus(p)).into_iter().collect(),
+        }
+    }
+
+    /// Uses the Icarus folder that the player confirmed or picked.
     pub fn choose(&mut self, folder: &Path) -> Result<()> {
-        self.saved.icarus = Some(game::from_chosen(folder)
-            .ok_or("Icarus is not in that folder. Pick the folder that Steam calls Icarus.")?);
+        let chosen = game::from_chosen(folder)
+            .ok_or("Icarus is not in that folder. Pick the folder that Steam calls Icarus.")?;
+        if self.is_test() && !self.search().contains(&chosen) {
+            return Err("This test copy only works on its own pretend Icarus folder.".into());
+        }
+        self.saved.icarus = Some(chosen);
         self.save()
     }
 
+    /// Replaces the manager with its newest release, if there is a newer one. `exe` is the running
+    /// program. Returns the new version, which runs once the program is started again.
+    pub fn update_self(&self, exe: &Path) -> Result<Option<String>> {
+        // No answer from GitHub is not worth a warning here: checking the mods will tell.
+        let Ok(releases) = self.source.list(catalog::OWN_REPO, catalog::OWN_ZIP) else { return Ok(None) };
+        let Some(newest) = releases.iter().find(|r| !r.prerelease) else { return Ok(None) };
+        if version(&newest.version) <= version(OWN_VERSION) { return Ok(None); }
+        let zip = self.source.download(&newest.url, &newest.sha256)?;
+        own::replace(exe, &zip)?;
+        Ok(Some(newest.version.clone()))
+    }
+
     fn win64(&self) -> Result<PathBuf> {
-        Ok(game::win64(self.saved.icarus.as_deref().ok_or("Icarus was not found. Choose its folder first.")?))
+        Ok(game::win64(self.saved.icarus.as_deref().ok_or("Confirm your Icarus folder first.")?))
     }
 
     fn place(&self) -> Result<Place> {
@@ -126,11 +157,14 @@ impl Manager {
         let place = self.place().ok();
         View {
             icarus: self.saved.icarus.clone(),
+            found: if self.saved.icarus.is_none() { self.search() } else { Vec::new() },
+            own_version: OWN_VERSION,
+            groups: catalog::GROUPS,
             ue4ss: place.is_some(),
             ue4ss_version: UE4SS_VERSION,
             running: (self.running)().unwrap_or(false),
             auto: self.saved.auto,
-            checked_at: self.saved.checked.values().map(|c| c.at).min().unwrap_or(0),
+            checked_at: self.saved.checked_at,
             test: self.is_test(),
             mods: catalog::MODS.iter().map(|m| self.view_mod(m, place.as_ref())).collect(),
         }
@@ -139,8 +173,9 @@ impl Manager {
     fn view_mod(&self, info: &ModInfo, place: Option<&Place>) -> ModView {
         let choice = self.saved.mods.get(info.folder).cloned().unwrap_or_default();
         let checked = self.saved.checked.get(info.folder).cloned().unwrap_or_default();
-        let marker = place.and_then(|p| p.marker(info.folder));
-        let there = place.is_some_and(|p| p.installed(info.folder));
+        let folder = place.and_then(|p| p.folder(info));
+        let there = folder.is_some();
+        let marker = place.zip(folder).and_then(|(p, f)| p.marker(f));
         let newest = checked.releases.iter().find(|r| !r.prerelease).map(|r| r.version.clone());
         let current = marker.map(|m| m.version);
         let update = there && match (&current, &newest) {
@@ -152,26 +187,24 @@ impl Manager {
             info: info.clone(),
             state: if !there { "none" } else if current.is_some() { "managed" } else { "hand" },
             version: current.filter(|_| there),
-            on: there && place.is_some_and(|p| switch::is_on(&p.mods(), info.folder)),
+            on: place.zip(folder).is_some_and(|(p, f)| switch::is_on(&p.mods(), f)),
             newest, update,
             auto: choice.auto,
             held: choice.held,
             releases: checked.releases,
-            backups: place.map(|p| p.backups(info.folder)).unwrap_or_default(),
-            error: checked.error,
+            backups: place.map(|p| p.backups(info)).unwrap_or_default(),
         }
     }
 
-    /// Asks GitHub for each mod's releases. force: also when it was asked a moment ago.
-    pub fn check(&mut self, force: bool) -> Result<()> {
+    /// Asks GitHub for each mod's releases. A mod without any is a normal answer. When GitHub can't
+    /// be asked, that is so for every mod: the last known releases and the last time stay.
+    pub fn check(&mut self) -> Result<()> {
         for info in catalog::MODS {
-            let entry = self.saved.checked.entry(info.folder.into()).or_default();
-            if !force && now().saturating_sub(entry.at) < CHECK_AGAIN_AFTER { continue; }
-            match self.source.list(info.repo, info.folder) {
-                Ok(releases) => *entry = Checked { at: now(), releases, error: None },
-                Err(e) => entry.error = Some(e), // the last known releases stay
-            }
+            let releases = self.source.list(info.repo, info.folder)
+                .map_err(|e| format!("Could not check for updates. {e}"))?;
+            self.saved.checked.insert(info.folder.into(), Checked { releases });
         }
+        self.saved.checked_at = now();
         self.save()
     }
 
@@ -186,27 +219,27 @@ impl Manager {
         }.ok_or_else(|| format!("{} has no release to install yet.", info.name))?;
         let zip = self.source.download(&release.url, &release.sha256)?;
         self.closed()?; // the game may have been started during the download
-        place.install(folder, &release.version, &zip)?;
+        place.install(info, &release.version, &zip)?;
         let older = newest.is_some_and(|n| version(&n.version) > version(&release.version));
         self.saved.mods.entry(folder.into()).or_default().held = older;
         self.save()
     }
 
     pub fn go_back(&mut self, folder: &str, id: &str, data: Data) -> Result<()> {
-        let (place, _) = self.to_change(folder)?;
-        place.go_back(folder, id, data)?;
+        let (place, info) = self.to_change(folder)?;
+        place.go_back(info, id, data)?;
         self.saved.mods.entry(folder.into()).or_default().held = true;
         self.save()
     }
 
-    pub fn remove(&mut self, folder: &str) -> Result<()> {
-        self.to_change(folder)?.0.remove(folder)
-    }
-
+    /// Turning on a mod that isn't there yet installs its newest version.
     pub fn set_on(&mut self, folder: &str, on: bool) -> Result<()> {
-        let (place, _) = self.to_change(folder)?;
-        if !place.installed(folder) { return Err("That mod is not installed.".into()); }
-        switch::set(&place.mods(), folder, on)
+        let (place, info) = self.to_change(folder)?;
+        match place.folder(info) {
+            Some(there) => switch::set(&place.mods(), there, on),
+            None if on => self.install(folder, None),
+            None => Ok(()),
+        }
     }
 
     pub fn set_auto_all(&mut self, auto: bool) -> Result<()> { self.saved.auto = auto; self.save() }

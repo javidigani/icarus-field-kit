@@ -2,7 +2,7 @@ use manager_core::{game, install::Data, manager::Manager, releases::{parse, Sour
 use sha2::{Digest, Sha256};
 use std::{fs, io::Write, path::{Path, PathBuf}, sync::atomic::{AtomicU32, Ordering}};
 
-const BOX: &str = "IcarusDumpBox";
+const BOX: &str = "IcarusVanillaPlus_BoxSorting";
 static N: AtomicU32 = AtomicU32::new(0);
 
 fn zip(files: &[(&str, &str)]) -> Vec<u8> {
@@ -37,7 +37,7 @@ impl World {
         let sha = sha.unwrap_or_else(|| Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect());
         fs::write(self.root.join("releases").join(&name), bytes).unwrap();
         self.releases.push(format!(r#"{{"tag_name":"{v}","published_at":"2026-12-29T00:00:00Z","body":"n","assets":[{{"name":"{name}","browser_download_url":"{name}","digest":"sha256:{sha}"}}]}}"#));
-        fs::write(self.root.join("releases/icarus-box-sorting.json"), format!("[{}]", self.releases.join(","))).unwrap();
+        fs::write(self.root.join("releases/icarus-vanilla-plus-box-sorting.json"), format!("[{}]", self.releases.join(","))).unwrap();
     }
     fn release(&mut self, v: &str) {
         let main = format!("code {v}");
@@ -47,7 +47,7 @@ impl World {
     fn manager(&self) -> Manager {
         let mut m = Manager::new(&self.root.join("home"), Source::Folder(self.root.join("releases"))).with_running(|| Ok(false));
         m.choose(&self.root.join("Icarus")).unwrap();
-        m.check(true).unwrap();
+        m.check().unwrap();
         m
     }
 }
@@ -68,7 +68,7 @@ fn installs_updates_and_keeps_saved_files() {
     w.write(&format!("{BOX}_boxes_A.txt"), "labels");
     w.write(&format!("{BOX}/in_folder.txt"), "mine");
     w.release("v0.2.0");
-    m.check(true).unwrap();
+    m.check().unwrap();
     assert!(the_box(&m).update);
     m.install(BOX, None).unwrap();
     assert_eq!(w.read(&format!("{BOX}/Scripts/main.lua")), "code v0.2.0");
@@ -85,7 +85,7 @@ fn going_back_can_keep_or_restore_saved_files() {
     m.install(BOX, None).unwrap();
     w.write(&format!("{BOX}_boxes_A.txt"), "old labels");
     w.release("v0.2.0");
-    m.check(true).unwrap();
+    m.check().unwrap();
     m.install(BOX, None).unwrap();
     w.write(&format!("{BOX}_boxes_A.txt"), "new labels");
     w.write(&format!("{BOX}_boxes_B.txt"), "new file");
@@ -135,16 +135,16 @@ fn takes_over_a_copy_installed_by_hand() {
 #[test]
 fn off_clears_both_switches_and_survives_an_update() {
     let mut w = World::new();
-    let list = "Other : 1\r\nIcarusDumpBox : 1\r\n\r\n; Built-in keybinds, do not move up!\r\nKeybinds : 1\r\n";
+    let list = "Other : 1\r\nIcarusVanillaPlus_BoxSorting : 1\r\n\r\n; Built-in keybinds, do not move up!\r\nKeybinds : 1\r\n";
     w.write("mods.txt", list);
     w.release("v0.1.0");
     let mut m = w.manager();
     m.install(BOX, None).unwrap();
     m.set_on(BOX, false).unwrap();
     assert!(!switch::is_on(&w.mods(), BOX));
-    assert_eq!(w.read("mods.txt"), list.replace("IcarusDumpBox : 1", "IcarusDumpBox : 0"));
+    assert_eq!(w.read("mods.txt"), list.replace("IcarusVanillaPlus_BoxSorting : 1", "IcarusVanillaPlus_BoxSorting : 0"));
     w.release("v0.2.0");
-    m.check(true).unwrap();
+    m.check().unwrap();
     m.install(BOX, None).unwrap();
     assert!(!the_box(&m).on);
     m.set_on(BOX, true).unwrap();
@@ -159,33 +159,35 @@ fn refuses_bad_zips_and_a_running_game() {
     m.install(BOX, None).unwrap();
     let main = format!("{BOX}/Scripts/main.lua");
     w.release_zip("v0.2.0", zip(&[(&main, "x")]), Some("0".repeat(64)));
-    w.release_zip("v0.3.0", zip(&[(&main, "x"), ("IcarusDumpBox/../../evil.lua", "x")]), None);
+    w.release_zip("v0.3.0", zip(&[(&main, "x"), ("IcarusVanillaPlus_BoxSorting/../../evil.lua", "x")]), None);
     w.release_zip("v0.4.0", zip(&[(&main, "x"), ("Other/Scripts/main.lua", "x")]), None);
-    m.check(true).unwrap();
+    m.check().unwrap();
     for v in ["0.2.0", "0.3.0", "0.4.0"] {
         assert!(m.install(BOX, Some(v)).is_err(), "{v}");
         assert_eq!(w.read(&main), "code v0.1.0");
     }
     for running in [(|| Ok(true)) as fn() -> manager_core::Result<bool>, || Err("unknown".into())] {
         let mut m = w.manager().with_running(running);
-        assert!(m.set_on(BOX, false).is_err() && m.remove(BOX).is_err() && m.install(BOX, Some("0.1.0")).is_err());
+        assert!(m.set_on(BOX, false).is_err() && m.install(BOX, Some("0.1.0")).is_err());
     }
     assert!(the_box(&m).on);
 }
 
 #[test]
-fn removing_leaves_saved_files_and_can_be_undone() {
+fn turning_a_mod_on_installs_it_once() {
     let mut w = World::new();
-    w.release("v0.1.0");
     let mut m = w.manager();
-    m.install(BOX, None).unwrap();
-    w.write(&format!("{BOX}_boxes_A.txt"), "labels");
-    m.remove(BOX).unwrap();
-    assert_eq!(the_box(&m).state, "none");
-    assert_eq!(w.read(&format!("{BOX}_boxes_A.txt")), "labels");
-    let id = the_box(&m).backups[0].id.clone();
-    m.go_back(BOX, &id, Data::Keep).unwrap();
-    assert_eq!(the_box(&m).state, "managed");
+    assert!(m.set_on(BOX, true).is_err()); // no release yet
+    w.release("v0.1.0");
+    m.check().unwrap();
+    m.set_on(BOX, true).unwrap();
+    m.set_on(BOX, false).unwrap();
+    assert!(!the_box(&m).on);
+    w.write(&format!("{BOX}/in_folder.txt"), "mine");
+    m.set_on(BOX, true).unwrap();
+    let v = the_box(&m);
+    assert_eq!((v.on, v.version.as_deref(), v.backups.len()), (true, Some("0.1.0"), 0));
+    assert_eq!(w.read(&format!("{BOX}/in_folder.txt")), "mine");
 }
 
 #[test]
@@ -202,9 +204,9 @@ fn keeps_five_backups_and_every_hand_copy() {
 
 #[test]
 fn reads_github_releases() {
-    let json = r#"[{"tag_name":"v0.9.0","assets":[{"name":"IcarusDumpBox-v0.9.0.zip","browser_download_url":"u","digest":"sha256:AB"}]},
-      {"tag_name":"v0.10.0","body":null,"assets":[{"name":"IcarusDumpBox-v0.10.0.zip","browser_download_url":"u","digest":"sha256:cd"}]},
-      {"tag_name":"v0.11.0","draft":true,"assets":[]},{"tag_name":"v0.12.0","assets":[{"name":"IcarusDumpBox.zip","browser_download_url":"u","digest":null}]}]"#;
+    let json = r#"[{"tag_name":"v0.9.0","assets":[{"name":"IcarusVanillaPlus_BoxSorting-v0.9.0.zip","browser_download_url":"u","digest":"sha256:AB"}]},
+      {"tag_name":"v0.10.0","body":null,"assets":[{"name":"IcarusVanillaPlus_BoxSorting-v0.10.0.zip","browser_download_url":"u","digest":"sha256:cd"}]},
+      {"tag_name":"v0.11.0","draft":true,"assets":[]},{"tag_name":"v0.12.0","assets":[{"name":"IcarusVanillaPlus_BoxSorting.zip","browser_download_url":"u","digest":null}]}]"#;
     let v: Vec<_> = parse(json, BOX).unwrap().into_iter().map(|r| r.version).collect();
     assert_eq!(v, ["0.10.0", "0.9.0"]);
 }
@@ -236,4 +238,134 @@ fn downloads_and_installs_the_real_ue4ss() {
     m.install_ue4ss().unwrap();
     assert!(win64.join("dwmapi.dll").is_file() && win64.join("ue4ss/UE4SS.dll").is_file());
     assert!(m.view().ue4ss && m.install_ue4ss().is_err());
+}
+
+#[test]
+fn asks_to_confirm_the_folder_it_found() {
+    let w = World::new();
+    let start = || Manager::new(&w.root.join("home"), Source::Folder(w.root.join("releases"))).with_running(|| Ok(false));
+    let mut m = start();
+    let v = m.view();
+    assert_eq!((v.icarus, v.found), (None, vec![w.root.join("Icarus")]));
+    assert!(m.install(BOX, None).unwrap_err().contains("Confirm"));
+    // A test copy never works on another folder, such as the real game.
+    let other = World::new();
+    assert!(m.choose(&other.root.join("Icarus")).is_err());
+    m.choose(&w.root.join("Icarus/Icarus")).unwrap();
+    let v = start().view();
+    assert_eq!((v.icarus, v.found.len()), (Some(w.root.join("Icarus")), 0));
+    // Moved away since: it asks again.
+    fs::rename(w.root.join("Icarus"), w.root.join("Moved")).unwrap();
+    let v = start().view();
+    assert_eq!((v.icarus, v.found.len()), (None, 0));
+}
+
+#[test]
+fn searches_the_usual_folders() {
+    let w = World::new();
+    let game = w.root.join("SteamLibrary/steamapps/common/Icarus");
+    fs::create_dir_all(game.parent().unwrap()).unwrap();
+    fs::rename(w.root.join("Icarus"), &game).unwrap();
+    assert_eq!(game::in_usual_folders([w.root.join("nothing"), w.root.clone()].into_iter()), [game]);
+}
+
+#[test]
+fn every_mod_is_in_one_group() {
+    use manager_core::catalog::{GROUPS, MODS};
+    let grouped: Vec<_> = GROUPS.iter().flat_map(|g| g.folders).copied().collect();
+    assert_eq!(grouped, MODS.iter().map(|m| m.folder).collect::<Vec<_>>());
+}
+
+fn own_release(w: &World, version: &str, bytes: Vec<u8>) {
+    let sha: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+    fs::write(w.root.join("releases/own.zip"), bytes).unwrap();
+    fs::write(w.root.join("releases/icarus-vanilla-plus-mod-manager.json"), format!(
+        r#"[{{"tag_name":"{version}","assets":[{{"name":"IcarusVanillaPlus-{version}.zip","browser_download_url":"own.zip","digest":"sha256:{sha}"}}]}}]"#)).unwrap();
+}
+
+#[test]
+fn updates_itself() {
+    let w = World::new();
+    let dir = w.root.join("app");
+    fs::create_dir_all(&dir).unwrap();
+    let (exe, dll) = (dir.join("Renamed by the player.exe"), dir.join("WebView2Loader.dll"));
+    fs::write(&exe, "old").unwrap();
+    fs::write(&dll, "old dll").unwrap();
+    let m = w.manager();
+    assert_eq!(m.update_self(&exe), Ok(None), "no release");
+    own_release(&w, "v0.0.1", zip(&[("App.exe", "older")]));
+    assert_eq!(m.update_self(&exe), Ok(None), "never goes to an older version by itself");
+    for bad in [zip(&[("readme.txt", "x")]), zip(&[("a.exe", "1"), ("b.exe", "2")]), b"no zip".to_vec()] {
+        own_release(&w, "v99.0.0", bad);
+        assert!(m.update_self(&exe).is_err());
+        assert_eq!(fs::read_to_string(&exe).unwrap(), "old");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2, "nothing left over");
+    }
+    own_release(&w, "v99.0.0", zip(&[("App.exe", "new"), ("WebView2Loader.dll", "new dll"), ("LICENSE", "x")]));
+    assert_eq!(m.update_self(&exe), Ok(Some("99.0.0".into())));
+    assert_eq!(fs::read_to_string(&exe).unwrap(), "new");
+    assert_eq!(fs::read_to_string(&dll).unwrap(), "new dll");
+    assert!(manager_core::own::clean_up(&exe));
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+}
+
+#[test]
+fn moves_a_mod_from_its_old_name_and_back() {
+    use manager_core::{catalog::ModInfo, install::Place};
+    let info = ModInfo { folder: "New_Box", old_folder: "OldBox", repo: "", name: "", about: "", key: "", server: false, simulation: "" };
+    let w = World::new();
+    let place = Place { ue4ss: w.mods().parent().unwrap().into() };
+    let new = zip(&[("New_Box/Scripts/main.lua", "new code"), ("New_Box/enabled.txt", "")]);
+    let list = "OldBox : 1\nKeybinds : 1\n";
+    w.write("mods.txt", list);
+    w.write("OldBox/Scripts/main.lua", "old code");
+    w.write("OldBox/boxes_A.txt", "in folder");
+    w.write("OldBox_boxes_B.txt", "beside");
+    w.write("OldBox_settings.txt", "old settings");
+    w.write("New_Box_settings.txt", "new settings");
+    w.write("OldBoxTest/Scripts/main.lua", "another mod");
+    assert_eq!(place.folder(&info), Some("OldBox"));
+
+    place.install(&info, "1.0.0", &new).unwrap();
+    assert_eq!(place.folder(&info), Some("New_Box"));
+    assert!(!w.mods().join("OldBox").exists());
+    assert_eq!(w.read("New_Box/Scripts/main.lua"), "new code");
+    assert_eq!(w.read("New_Box/boxes_A.txt"), "in folder");
+    assert_eq!(w.read("New_Box_boxes_B.txt"), "beside");
+    assert_eq!(w.read("New_Box_settings.txt"), "new settings");
+    assert!(!w.mods().join("OldBox_boxes_B.txt").exists() && !w.mods().join("OldBox_settings.txt").exists());
+    assert_eq!(w.read("mods.txt"), "OldBox : 0\nKeybinds : 1\n");
+    assert!(switch::is_on(&w.mods(), "New_Box") && !switch::is_on(&w.mods(), "OldBox"));
+    assert_eq!(w.read("OldBoxTest/Scripts/main.lua"), "another mod");
+
+    // Back to the old copy, with what was written since. Its code looks under the old name.
+    w.write("New_Box_boxes_B.txt", "changed since");
+    let id = place.backups(&info)[0].id.clone();
+    place.go_back(&info, &id, Data::Keep).unwrap();
+    assert_eq!(place.folder(&info), Some("OldBox"));
+    assert!(!w.mods().join("New_Box").exists());
+    assert_eq!(w.read("OldBox/Scripts/main.lua"), "old code");
+    assert_eq!(w.read("OldBox_boxes_B.txt"), "changed since");
+    assert!(switch::is_on(&w.mods(), "OldBox"));
+    place.go_back(&info, &id, Data::Then).unwrap();
+    assert_eq!(w.read("OldBox_boxes_B.txt"), "beside");
+    assert_eq!(w.read("OldBox_settings.txt"), "old settings");
+
+    // Both names at once, switched off: one copy is left, and it stays off.
+    w.write("New_Box/Scripts/main.lua", "by hand");
+    switch::set(&w.mods(), "OldBox", false).unwrap();
+    place.install(&info, "1.0.0", &new).unwrap();
+    assert!(!w.mods().join("OldBox").exists() && !switch::is_on(&w.mods(), "New_Box"));
+}
+
+#[test]
+fn a_check_without_releases_counts_and_one_without_an_answer_does_not() {
+    let w = World::new();
+    let mut m = w.manager();
+    let first = m.view().checked_at;
+    assert!(first > 0);
+    fs::write(w.root.join("releases/icarus-vanilla-plus-minimap.json"), "no answer").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    assert!(m.check().unwrap_err().starts_with("Could not check for updates."));
+    assert_eq!(m.view().checked_at, first);
 }

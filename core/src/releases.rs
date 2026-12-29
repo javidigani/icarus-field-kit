@@ -81,7 +81,6 @@ fn agent() -> ureq::Agent {
 fn github_error(e: ureq::Error) -> String {
     match e {
         ureq::Error::StatusCode(403 | 429) => "GitHub allows 60 checks an hour, and they are used up. Try again later.".into(),
-        ureq::Error::StatusCode(404) => "The mod's GitHub page is not public.".into(),
         e => format!("Could not reach GitHub: {e}"),
     }
 }
@@ -89,11 +88,15 @@ fn github_error(e: ureq::Error) -> String {
 impl Source {
     pub fn list(&self, repo: &str, folder: &str) -> Result<Vec<Release>> {
         let json = match self {
-            Source::GitHub => agent()
+            Source::GitHub => match agent()
                 .get(format!("https://api.github.com/repos/{OWNER}/{repo}/releases?per_page=50"))
                 .header("Accept", "application/vnd.github+json")
-                .call().map_err(github_error)?
-                .body_mut().read_to_string().map_err(why("Could not read GitHub's answer"))?,
+                .call() {
+                Ok(mut answer) => answer.body_mut().read_to_string().map_err(why("Could not read GitHub's answer"))?,
+                // Not there under this name, or private: GitHub doesn't say which. Either way there is no release to offer.
+                Err(ureq::Error::StatusCode(404)) => "[]".into(),
+                Err(e) => return Err(github_error(e)),
+            },
             Source::Folder(dir) => match std::fs::read_to_string(dir.join(format!("{repo}.json"))) {
                 Ok(text) => text,
                 Err(_) => "[]".into(),

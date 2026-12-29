@@ -4,6 +4,7 @@ pub mod commands;
 pub mod game;
 pub mod install;
 pub mod manager;
+pub mod own;
 pub mod releases;
 pub mod switch;
 

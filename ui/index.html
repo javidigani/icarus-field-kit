@@ -3,13 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>Icarus Vanilla Plus Mod Manager</title>
+<title>Icarus Vanilla+ Mod Manager</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <h1>Icarus Vanilla Plus Mod Manager</h1>
+  <h1>Icarus Vanilla+ Mod Manager</h1>
   <p id="where"></p>
+  <button id="folder">Change folder</button>
   <button id="play" class="main">Play Icarus</button>
 </header>
 <div id="messages" aria-live="polite"></div>
@@ -19,7 +20,9 @@
   <button id="check">Check for updates</button>
 </div>
 <main id="mods"></main>
+<footer id="version"></footer>
 <dialog id="dialog"></dialog>
+<dialog id="sim"></dialog>
 <script src="app.js"></script>
 </body>
 </html>

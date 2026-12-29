@@ -1,0 +1,72 @@
+name: Test
+on:
+  pull_request:
+  push:
+    branches: [main]
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "off" # a smaller program isn't worth the wait here
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: windows-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: windows-${{ hashFiles('Cargo.lock') }}-
+      - name: Test installing, updating and going back
+        run: cargo test -p manager-core -- --include-ignored
+      - name: Build the app, and a pretend newer version of it
+        run: |
+          cargo build --release -p icarus-vanilla-plus-mod-manager
+          mkdir -p try/newer
+          cp target/release/icarus-vanilla-plus-mod-manager.exe try/app.exe
+          sed -i 's/^version = ".*"/version = "99.0.0"/' Cargo.toml
+          cargo build --release -p icarus-vanilla-plus-mod-manager
+          cp target/release/icarus-vanilla-plus-mod-manager.exe try/newer/
+      - uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: windows-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+      - name: Make the test kit
+        run: |
+          for mod in minimap cairn-atlas box-sorting bench-fetch orbital-notepad upkeep-board network-graph mod-bar; do
+            git clone -q "https://github.com/javidigani/icarus-vanilla-plus-$mod" "try/repos/$mod"
+          done
+          curl -sfL -o try/UE4SS_v4.0.0.zip https://github.com/UE4SS-RE/RE-UE4SS/releases/download/v4.0.0/UE4SS_v4.0.0.zip
+          python tools/make_test_kit.py try/repos try/UE4SS_v4.0.0.zip try/kit try/newer/icarus-vanilla-plus-mod-manager.exe 99.0.0
+      - name: Use the real app
+        run: |
+          mkdir try/shots
+          npm install --no-save --no-package-lock playwright
+          node tests/window.js try/kit try/shots --app try/app.exe 99.0.0
+      - name: Show what was on the screen
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_Process -Filter "Name like '%app%' or Name like '%webview%'" | Select-Object ProcessId, Name, CommandLine | Format-List | Out-String -Width 400
+          Get-ChildItem try, try/kit, try/kit/manager-settings -ErrorAction SilentlyContinue | Select-Object FullName, Length | Format-Table | Out-String -Width 200
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $i.Save("$pwd/try/shots/screen.png")
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: try/shots

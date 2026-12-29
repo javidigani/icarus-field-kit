@@ -10,7 +10,7 @@ impl Manager {
         match name {
             "view" => {}
             "check" => {
-                self.check(args["force"].as_bool().unwrap_or(false))?;
+                self.check()?;
                 // Not while the game runs: that is no problem worth showing on opening.
                 if !self.view().running { (note, problems) = self.update_due(); }
             }
@@ -25,10 +25,10 @@ impl Manager {
                 let data = serde_json::from_value(args["data"].clone()).map_err(why("Unknown choice"))?;
                 self.go_back(folder, args["id"].as_str().unwrap_or(""), data)?
             }
-            "remove" => self.remove(folder)?,
             "set_on" => self.set_on(folder, args["on"].as_bool().ok_or("On or off?")?)?,
             "set_auto" => self.set_auto(folder, args["auto"].as_bool())?,
             "set_auto_all" => self.set_auto_all(args["auto"].as_bool().ok_or("On or off?")?)?,
+            "confirm" => self.choose(std::path::Path::new(args["path"].as_str().unwrap_or("")))?,
             "install_ue4ss" => self.install_ue4ss()?,
             _ => return Err(format!("Unknown command {name}")),
         }

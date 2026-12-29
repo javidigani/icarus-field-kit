@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" fill="none" stroke="#a4b388">
+<path stroke-opacity=".07" d="M60 0v240M180 0v240M0 60h240M0 180h240"/>
+<path stroke-opacity=".28" d="M56 60h8M60 56v8M176 60h8M180 56v8M56 180h8M60 176v8"/>
+<path stroke-opacity=".22" d="M177 177h6v6h-6z"/>
+<path stroke-opacity=".1" d="M60 60l60 60"/>
+</svg>
