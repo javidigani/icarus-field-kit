@@ -2,7 +2,7 @@
 
 A small Windows app for the Steam game **Icarus** that turns our [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) mods on and off, and keeps them up to date.
 
-**Status:** first version, for testing. None of the mods has a published release yet, so against GitHub every mod says "No release yet". Use the test kit to try it.
+**Download:** get `IcarusVanillaPlus-v<version>.zip` from the [latest release](https://github.com/javidigani/icarus-vanilla-plus-mod-manager/releases/latest), extract it into a folder of its own and open `Icarus Vanilla+ Mod Manager.exe`. Windows may warn about an unknown publisher, because the app isn't signed: choose **More info**, then **Run anyway**.
 
 - Searches for Icarus the first time, and asks you to confirm the folder or choose it yourself.
 - Updates itself whenever it opens, from this repo's newest release.
