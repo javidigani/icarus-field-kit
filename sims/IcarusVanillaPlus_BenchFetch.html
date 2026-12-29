@@ -88,7 +88,7 @@ function guide(intro,steps){const tip=document.getElementById('tip'),mark=docume
  const show=(text,quiet)=>{const n=quiet?null:steps.find(s=>!done.has(s.id)),t=`<span>${text}</span>`+(n?`<b>Try this: ${n.ask}</b>`:'');if(t===now)return;now=t;tip.innerHTML=t;mark.textContent=n?`${n.at}{box-shadow:0 0 0 3px #fff}`:''};
  show(intro);
  return {say:show,did(id,text,quiet){done.add(id);show(text||steps.find(s=>s.id===id).got,quiet)},reset(){done.clear();show(intro)}}}
-const G=guide('This mod lets a crafting bench use the materials in your nearby boxes, so you don\'t have to carry them over first. A purple material is one you don\'t have with you, but a nearby box does.',[
+const G=guide('This mod lets you craft with the materials in your nearby boxes, so you don\'t have to carry them over first. A purple material is one you don\'t have with you, but a nearby box does.',[
  {id:'craft',ask:'Press CRAFT to make a Mortar and Pestle.',at:'#craft'},
  {id:'pick',ask:'Pick the Rain Reservoir, which needs more materials.',at:'#r-rain'},
  {id:'switch',ask:'Click "Craft from nearby boxes" to turn the mod off and compare.',at:'#switch'}]);
