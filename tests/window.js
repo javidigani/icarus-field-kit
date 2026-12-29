@@ -5,7 +5,6 @@ const { spawn } = require("child_process");
 const { createInterface } = require("readline");
 const fs = require("fs"), path = require("path"), assert = require("assert");
 const [kit, shots] = process.argv.slice(2).map(p => path.resolve(p));
-const strict = process.argv[4] !== "--draft-simulations"; // drafts may scroll and ask for web fonts
 const mods = path.join(kit, "Icarus/Icarus/Binaries/Win64/ue4ss/Mods");
 
 (async () => {
@@ -54,7 +53,7 @@ const mods = path.join(kit, "Icarus/Icarus/Binaries/Win64/ue4ss/Mods");
       await frame.waitForLoadState("load"); await page.waitForTimeout(400);
       const size = await frame.evaluate(() => ({ h: document.documentElement.scrollHeight - innerHeight, w: document.documentElement.scrollWidth - innerWidth, inner: innerWidth + "x" + innerHeight + "@" + devicePixelRatio }));
       console.log(`${width}x${height} ${title}: ${size.h} px too tall, ${size.w} px too wide, area ${size.inner}`);
-      if (strict) assert(size.w <= 0 && (width < 1000 || size.h <= 0), title + " doesn't fit");
+      assert(size.w <= 0 && size.h <= 0, title + " doesn't fit");
       await shot(`sim-${width}-${title.replace(/ /g, "-")}`);
       await button(sim, "Next mod").click();
     }
@@ -97,8 +96,7 @@ const mods = path.join(kit, "Icarus/Icarus/Binaries/Win64/ue4ss/Mods");
   await page.setViewportSize({ width: 760, height: 520 });
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scrolling");
   await shot("6-small-window");
-  if (strict) assert.deepEqual(outside, [], "a simulation asked for something outside its file");
-  else problems.splice(0, problems.length, ...problems.filter(p => !/Content Security Policy|net::ERR_FAILED/.test(p)));
+  assert.deepEqual(outside, [], "a simulation asked for something outside its file");
   assert.deepEqual(problems, []);
   console.log("window test passed");
   await browser.close(); bridge.stdin.end();
