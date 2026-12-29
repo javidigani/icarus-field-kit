@@ -80,11 +80,21 @@ fn main() {
         }))
         .register_uri_scheme_protocol("sim", |_, request| simulation(request.uri().path()))
         .setup(move |app| {
+            let window = tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?;
+            // Lets tests/window.js drive the real window. Only in a test copy, never on a real game.
+            // The first part is what the window gets by default.
+            #[cfg(windows)]
+            let window = match std::env::var("TEST_PORT") {
+                Ok(port) if test.is_some() => window.additional_browser_args(&format!(
+                    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={port}")),
+                _ => window,
+            };
             let manager = match test {
                 Some(dir) => Manager::new(&dir.join("manager-settings"), Source::Folder(dir.join("releases"))),
                 None => Manager::new(&app.path().app_local_data_dir()?, Source::GitHub),
             };
             app.manage(Shared { manager: Arc::new(Mutex::new(manager)), updated });
+            window.build()?; // after the manager is there, because the window asks for it at once
             clean_up();
             Ok(())
         })

@@ -21,7 +21,7 @@ function watch(page) {
 async function openApp() {
   const port = 9333;
   spawn(app, ["--test", kit], { stdio: "ignore", detached: true,
-    env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` } });
+    env: { ...process.env, TEST_PORT: port } });
   // It updates itself and starts again, so keep looking until the newer version answers.
   let last = "";
   const saw = what => { if (what !== last) console.log("waiting for the app:", last = what); };
