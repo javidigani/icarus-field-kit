@@ -144,6 +144,7 @@ impl Manager {
             return Err("This test copy only works on its own pretend Icarus folder.".into());
         }
         self.saved.icarus = Some(chosen);
+        if self.is_new { return self.seen(); } // so a new player never gets the notes of an update
         self.save()
     }
 

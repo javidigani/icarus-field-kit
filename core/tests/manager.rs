@@ -473,6 +473,12 @@ fn welcomes_new_players_and_shows_news_after_an_update() {
     m.seen().unwrap();
     assert!(!m.view().welcome && m.view().news.is_none());
     assert!(matches!(open(), (_, false, false)), "only once");
+    // Someone new who confirms the folder gets no release notes, then or the next time.
+    fs::remove_dir_all(w.root.join("home")).unwrap();
+    let (mut m, ..) = open();
+    m.choose(&w.root.join("Icarus")).unwrap();
+    assert!(m.view().news.is_none());
+    assert!(matches!(open(), (_, false, false)));
     // Updated from the version before, and from one that didn't keep what was seen.
     settings(serde_json::json!({ "seen": "0.9.0" }));
     assert!(matches!(open(), (_, false, true)));
@@ -486,5 +492,5 @@ fn welcomes_new_players_and_shows_news_after_an_update() {
 fn the_release_notes_are_for_this_version_and_short() {
     let notes = include_str!("../../RELEASE_NOTES.md");
     assert_eq!(notes.lines().next().unwrap().trim(), format!("# {}", env!("CARGO_PKG_VERSION")));
-    assert!(notes.len() < 700, "players read these in a pop-up");
+    assert!(notes.len() < 400, "players read these in a pop-up");
 }

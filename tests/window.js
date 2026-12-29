@@ -77,6 +77,7 @@ async function openInChromium() {
   await page.getByText("Welcome to Icarus Vanilla+").waitFor(); await page.waitForTimeout(300);
   await shot("0-welcome");
   await button(dialog, "Choose my mods").click(); await dialog.first().waitFor({ state: "hidden" });
+  assert.equal(await page.getByText("What's new in").count(), 0, "no release notes for someone new");
   await page.getByText("Is this your Icarus?").waitFor(); await page.waitForTimeout(300);
   await shot("0-confirm-folder");
   assert(await page.getByText(path.join(kit, "Icarus"), { exact: true }).isVisible());
