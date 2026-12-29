@@ -428,3 +428,18 @@ fn a_file_in_use_leaves_the_mod_as_it_was() {
     drop(held);
     m.install(BOX, None).unwrap();
 }
+
+#[test]
+fn says_whether_the_manager_is_the_newest() {
+    let w = World::new();
+    let mut m = w.manager();
+    let own = |m: &Manager| { let v = m.view(); (v.own_newest, v.own_update) };
+    assert_eq!(own(&m), (Some(env!("CARGO_PKG_VERSION").into()), false), "no release");
+    own_release(&w, "v99.0.0", vec![]);
+    m.check().unwrap();
+    assert_eq!(own(&m), (Some("99.0.0".into()), true));
+    // Not known after a check without an answer.
+    fs::write(w.root.join("releases/icarus-vanilla-plus-mod-manager.json"), "no answer").unwrap();
+    assert!(m.check().is_err());
+    assert_eq!(own(&m), (None, false));
+}

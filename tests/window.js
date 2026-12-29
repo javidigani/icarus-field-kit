@@ -80,6 +80,7 @@ async function openInChromium() {
   await button(page, "Yes, use this folder").click();
   await page.getByText("Checked ").waitFor(); await idle();
   const checked = await page.locator("#checked").innerText();
+  assert.match(await page.locator("#own").innerText(), app ? new RegExp("^Latest: " + newer.replaceAll(".", "\\.") + "$") : /^Latest: \d+\.\d+\.\d+$/);
   await page.waitForTimeout(1100);
   await button(page, "Check for updates").click(); await idle();
   assert.notEqual(await page.locator("#checked").innerText(), checked, "the time of the check moves on");
