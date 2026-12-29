@@ -1,6 +1,6 @@
 # Icarus Vanilla+ Mod Manager
 
-A small Windows app for the Steam game **Icarus** that installs, updates and switches our [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) mods.
+A small Windows app for the Steam game **Icarus** that turns our [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) mods on and off, and keeps them up to date.
 
 **Status:** first version, for testing. None of the mods has a published release yet, so against GitHub every mod says "No release yet". Use the test kit to try it.
 
@@ -8,9 +8,9 @@ A small Windows app for the Steam game **Icarus** that installs, updates and swi
 - Updates itself whenever it opens, from this repo's newest release.
 - Groups the mods that work well together.
 - Installs UE4SS 4.0.0 if no mod loader is there.
-- Checks each mod's GitHub releases when it opens, at most every 15 minutes, or when you press **Check for updates**.
-- Shows what each mod does in a simulation you can try before you install it. It works offline.
-- Turns single mods on and off.
+- Checks each mod's GitHub releases when it opens, and when you press **Check for updates**.
+- Shows what each mod does in a simulation you can try before you turn it on. It works offline.
+- Turns single mods on and off. The first time you turn one on, it is installed.
 - Updates by itself or by hand, for all mods or per mod.
 - Goes back to an earlier version, with the saved files from then or the ones you have now.
 

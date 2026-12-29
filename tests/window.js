@@ -85,7 +85,7 @@ async function openInChromium() {
   assert.notEqual(await page.locator("#checked").innerText(), checked, "the time of the check moves on");
   await shot("1-first-open");
 
-  // Look at every simulation, then install the first mod from there.
+  // Look at every simulation, then turn on the first mod from there.
   const sim = page.locator("#sim");
   await button(mod("Minimap"), "Try it").click();
   for (const [width, height] of [[1080, 760], [760, 520]]) {
@@ -103,8 +103,8 @@ async function openInChromium() {
     }
   }
   await page.setViewportSize({ width: 1080, height: 760 });
-  await button(sim, "Install").click();
-  await sim.getByText("Installed", { exact: true }).waitFor(); await idle();
+  await button(sim, "Turn on").click();
+  await sim.getByText("On", { exact: true }).waitFor(); await idle();
   await button(sim, "Close").click();
   assert.match(await mod("Minimap").innerText(), /0\.2\.0[\s\S]*Up to date/);
 

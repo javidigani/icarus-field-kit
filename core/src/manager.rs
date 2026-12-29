@@ -232,15 +232,14 @@ impl Manager {
         self.save()
     }
 
-    pub fn remove(&mut self, folder: &str) -> Result<()> {
-        let (place, info) = self.to_change(folder)?;
-        place.remove(info)
-    }
-
+    /// Turning on a mod that isn't there yet installs its newest version.
     pub fn set_on(&mut self, folder: &str, on: bool) -> Result<()> {
         let (place, info) = self.to_change(folder)?;
-        let there = place.folder(info).ok_or("That mod is not installed.")?;
-        switch::set(&place.mods(), there, on)
+        match place.folder(info) {
+            Some(there) => switch::set(&place.mods(), there, on),
+            None if on => self.install(folder, None),
+            None => Ok(()),
+        }
     }
 
     pub fn set_auto_all(&mut self, auto: bool) -> Result<()> { self.saved.auto = auto; self.save() }

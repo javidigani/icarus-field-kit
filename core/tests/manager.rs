@@ -168,24 +168,26 @@ fn refuses_bad_zips_and_a_running_game() {
     }
     for running in [(|| Ok(true)) as fn() -> manager_core::Result<bool>, || Err("unknown".into())] {
         let mut m = w.manager().with_running(running);
-        assert!(m.set_on(BOX, false).is_err() && m.remove(BOX).is_err() && m.install(BOX, Some("0.1.0")).is_err());
+        assert!(m.set_on(BOX, false).is_err() && m.install(BOX, Some("0.1.0")).is_err());
     }
     assert!(the_box(&m).on);
 }
 
 #[test]
-fn removing_leaves_saved_files_and_can_be_undone() {
+fn turning_a_mod_on_installs_it_once() {
     let mut w = World::new();
-    w.release("v0.1.0");
     let mut m = w.manager();
-    m.install(BOX, None).unwrap();
-    w.write(&format!("{BOX}_boxes_A.txt"), "labels");
-    m.remove(BOX).unwrap();
-    assert_eq!(the_box(&m).state, "none");
-    assert_eq!(w.read(&format!("{BOX}_boxes_A.txt")), "labels");
-    let id = the_box(&m).backups[0].id.clone();
-    m.go_back(BOX, &id, Data::Keep).unwrap();
-    assert_eq!(the_box(&m).state, "managed");
+    assert!(m.set_on(BOX, true).is_err()); // no release yet
+    w.release("v0.1.0");
+    m.check().unwrap();
+    m.set_on(BOX, true).unwrap();
+    m.set_on(BOX, false).unwrap();
+    assert!(!the_box(&m).on);
+    w.write(&format!("{BOX}/in_folder.txt"), "mine");
+    m.set_on(BOX, true).unwrap();
+    let v = the_box(&m);
+    assert_eq!((v.on, v.version.as_deref(), v.backups.len()), (true, Some("0.1.0"), 0));
+    assert_eq!(w.read(&format!("{BOX}/in_folder.txt")), "mine");
 }
 
 #[test]

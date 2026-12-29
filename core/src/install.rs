@@ -138,17 +138,6 @@ impl Place {
         Ok(())
     }
 
-    /// Takes the mod out. Its saved files stay where they are.
-    pub fn remove(&self, info: &ModInfo) -> Result<()> {
-        for folder in [info.folder, info.old_folder] {
-            if !self.has(folder) { continue; }
-            switch::set(&self.mods(), folder, false)?;
-            self.back_up(info, folder)?;
-        }
-        self.prune(info);
-        Ok(())
-    }
-
     /// Puts `new` in place as the folder `target`, and keeps the mod on or off as it was. A new mod
     /// starts on. Copies under the mod's other name move out too, or UE4SS would run both.
     fn swap(&self, info: &ModInfo, target: &'static str, new: &Path) -> Result<()> {

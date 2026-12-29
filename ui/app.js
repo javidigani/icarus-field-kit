@@ -59,10 +59,10 @@ function draw() {
   if ($("sim").open) simBar();
 }
 
-// What pressing Install or Update would do for this mod now, or nothing.
-const offer = m => m.state === "none" ? m.newest && "Install" : m.update && "Update";
 const isLocked = () => !!busy || view.running || !view.ue4ss;
-const act = m => offer(m) === "Update" ? update(m) : run("install", { folder: m.folder }, `Installing ${m.name}…`);
+// A mod is only ever turned on or off. The first time on also installs it.
+const canSwitch = m => !isLocked() && (m.state !== "none" || !!m.newest);
+const turn = (m, on) => run("set_on", { folder: m.folder, on }, m.state === "none" ? `Installing ${m.name}…` : `Turning ${m.name} ${on ? "on" : "off"}…`);
 
 // The first time: is this the right Icarus?
 function setup() {
@@ -92,31 +92,30 @@ function row(m) {
   const locked = isLocked();
   const auto = m.auto ?? view.auto;
   let state, look = "";
-  if (m.state === "none") state = m.newest ? "Not installed" : "No release yet";
+  if (m.state === "none") state = m.newest ? "Turn it on to install it" : "No release yet";
   else if (m.held && m.update) { state = `Staying here, ${m.newest} is out`; }
   else if (m.update) { state = m.state === "hand" ? `${m.newest} is out` : `${m.newest} is out` + (auto ? ", updates by itself" : ""); look = "new"; }
   else if (m.newest) { state = "Up to date"; look = "fine"; }
   else state = "No release yet";
-  const install = offer(m);
   return el("div", { className: `mod ${m.state} ${m.on ? "" : "off"}` },
     el("label", { className: "switch", title: m.on ? "On" : "Off" },
-      el("input", { type: "checkbox", id: "on-" + m.folder, checked: m.on, disabled: locked || m.state === "none", ariaLabel: m.name + " on",
-        onchange: e => run("set_on", { folder: m.folder, on: e.target.checked }) }), el("span")),
+      el("input", { type: "checkbox", id: "on-" + m.folder, checked: m.on, disabled: !canSwitch(m), ariaLabel: m.name + " on",
+        onchange: e => turn(m, e.target.checked) }), el("span")),
     // For the mouse only: the Try it button does the same for the keyboard and screen readers.
     el("img", { src: `images/${m.folder}.jpg`, alt: "", title: "Try it", onclick: () => tryOut(m.folder) }),
     el("div", {},
       el("h3", {}, m.name, m.key && el("span", { className: "tag" }, m.key), m.server && el("span", { className: "tag" }, "also on the server")),
       el("p", { className: "about" }, m.about)),
     el("div", {},
-      el("div", { className: "version" }, m.version ?? (m.state === "hand" ? "By hand" : "–")),
+      el("div", { className: "version" }, m.version ?? (m.state === "hand" ? "By hand" : "Off")),
       el("div", { className: "state " + look }, state)),
     el("div", { className: "actions" },
-      install && el("button", { className: "go", disabled: locked, onclick: () => act(m) }, install),
+      m.update && el("button", { className: "go", disabled: locked, onclick: () => update(m) }, "Update"),
       el("button", { id: "try-" + m.folder, onclick: () => tryOut(m.folder) }, "Try it"),
       el("button", { id: "more-" + m.folder, disabled: !!busy, onclick: () => more(m.folder) }, "Versions")));
 }
 
-// The simulation fills the window, with the choice to install it right above.
+// The simulation fills the window, with the choice to turn it on right above.
 let simFolder = "";
 
 function tryOut(folder) {
@@ -135,12 +134,12 @@ function simBar() {
   const at = view.mods.findIndex(m => m.folder === simFolder), m = view.mods[at], count = view.mods.length;
   const step = by => tryOut(view.mods[(at + by + count) % count].folder);
   const problem = message?.bad ? message.text : "";
-  const state = problem || busy || (m.state !== "none" ? "Installed" : !m.newest ? "No release yet"
-    : view.running ? "Close Icarus to install" : !view.ue4ss ? "Install UE4SS first" : "");
+  const state = problem || busy || (m.state === "none" && !m.newest ? "No release yet"
+    : view.running ? "Close Icarus to change mods" : !view.ue4ss ? "Install UE4SS first" : m.on ? "On" : "Off");
   $("sim").querySelector(".bar").replaceChildren(
     el("h2", {}, m.name),
     el("span", { className: "state" }, state),
-    offer(m) ? el("button", { className: "go", disabled: isLocked(), onclick: () => act(m) }, offer(m)) : "",
+    el("button", { className: m.on ? "" : "go", disabled: !canSwitch(m), onclick: () => turn(m, !m.on) }, m.on ? "Turn off" : "Turn on"),
     el("button", { onclick: () => step(-1) }, "Previous mod"),
     el("button", { onclick: () => step(1) }, "Next mod"),
     el("button", { onclick: () => $("sim").close() }, "Close"));
@@ -189,7 +188,7 @@ function more(folder) {
       el("div", {}, r.version, r.prerelease && el("span", { className: "tag" }, "test version"), el("small", {}, r.date)),
       r.version === m.version ? el("span", { className: "state fine" }, "Installed")
         : el("button", { disabled: locked, onclick: () => pick(m, r) }, "Install"))) : [el("small", {}, "None yet.")]),
-    foot(m.state !== "none" && el("button", { disabled: locked, onclick: () => remove(m) }, "Remove mod")));
+    foot());
 }
 
 function pick(m, r) {
@@ -208,13 +207,6 @@ function back(m, b) {
       el("button", { onclick: () => go("then") }, "Use the saved files from then", el("small", {}, `Labels, lists and settings as they were on ${day(b.at)}. Safest for an older version. What you have now goes into a backup.`)),
       el("button", { onclick: () => go("keep") }, "Keep the saved files I have now", el("small", {}, "Nothing you wrote since is lost, but an older version may not be able to read it."))),
     el("div", { className: "foot" }, el("button", { onclick: () => more(m.folder) }, "Not now")));
-}
-
-function remove(m) {
-  show(el("h2", {}, `Remove ${m.name}?`),
-    el("p", {}, "The manager keeps a copy you can go back to, and leaves your saved files in place."),
-    el("div", { className: "foot" }, el("button", { onclick: () => more(m.folder) }, "Not now"),
-      el("button", { className: "go", onclick: () => { close(); run("remove", { folder: m.folder }, `Removing ${m.name}…`); } }, "Remove")));
 }
 
 $("folder").onclick = chooseFolder;
