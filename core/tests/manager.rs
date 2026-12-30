@@ -1,4 +1,4 @@
-use manager_core::{game, install::Data, manager::Manager, releases::{parse, Source}, switch};
+use manager_core::{catalog, game, install::{Backup, Place}, manager::Manager, releases::{parse, Source}, switch};
 use sha2::{Digest, Sha256};
 use std::{fs, io::Write, path::{Path, PathBuf}, sync::atomic::{AtomicU32, Ordering}};
 
@@ -57,6 +57,11 @@ fn the_box(m: &Manager) -> manager_core::manager::ModView {
     m.view().mods.into_iter().find(|x| x.info.folder == BOX).unwrap()
 }
 
+/// The copies the manager keeps out of sight.
+fn backups(w: &World) -> Vec<Backup> {
+    Place { ue4ss: w.mods().parent().unwrap().into() }.backups(catalog::find(BOX).unwrap())
+}
+
 #[test]
 fn installs_updates_and_keeps_saved_files() {
     let mut w = World::new();
@@ -78,33 +83,21 @@ fn installs_updates_and_keeps_saved_files() {
 }
 
 #[test]
-fn going_back_can_keep_or_restore_saved_files() {
+fn going_back_keeps_saved_files_and_stays() {
     let mut w = World::new();
     w.release("v0.1.0");
+    w.release("v0.2.0");
     let mut m = w.manager();
     m.install(BOX, None).unwrap();
-    w.write(&format!("{BOX}_boxes_A.txt"), "old labels");
-    w.release("v0.2.0");
-    m.check().unwrap();
-    m.install(BOX, None).unwrap();
-    w.write(&format!("{BOX}_boxes_A.txt"), "new labels");
-    w.write(&format!("{BOX}_boxes_B.txt"), "new file");
-    let id = the_box(&m).backups[0].id.clone();
-    m.go_back(BOX, &id, Data::Keep).unwrap();
+    w.write(&format!("{BOX}_boxes_A.txt"), "labels");
+    m.install(BOX, Some("0.1.0")).unwrap();
     assert_eq!(w.read(&format!("{BOX}/Scripts/main.lua")), "code v0.1.0");
-    assert_eq!(w.read(&format!("{BOX}_boxes_A.txt")), "new labels");
+    assert_eq!(w.read(&format!("{BOX}_boxes_A.txt")), "labels");
     let v = the_box(&m);
     assert!(v.held && v.update && v.version.as_deref() == Some("0.1.0"));
     // Held: not updated by itself, even with updates on.
     m.set_auto_all(true).unwrap();
     assert!(m.auto_update().0.is_empty());
-    m.go_back(BOX, &id, Data::Then).unwrap();
-    assert_eq!(w.read(&format!("{BOX}_boxes_A.txt")), "old labels");
-    assert!(!w.mods().join(format!("{BOX}_boxes_B.txt")).exists());
-    // The newer labels are still in a backup.
-    let b = the_box(&m).backups;
-    let kept = w.mods().parent().unwrap().join("IcarusVanillaPlus/backups").join(BOX).join(&b[0].id).join("kept");
-    assert_eq!(fs::read_to_string(kept.join(format!("{BOX}_boxes_A.txt"))).unwrap(), "new labels");
     m.set_auto(BOX, None).unwrap();
     assert_eq!(m.auto_update().0, ["Box Sorting"]);
 }
@@ -131,12 +124,10 @@ fn takes_over_a_copy_installed_by_hand() {
     assert_eq!(w.read(&format!("{BOX}/Scripts/main.lua")), "code v0.1.0");
     assert_eq!(w.read(&format!("{BOX}/Scripts/config.lua")), "my settings");
     assert_eq!(w.read(&format!("{BOX}/boxes_A.txt")), "labels");
-    let hand = the_box(&m).backups[0].clone();
+    let hand = &backups(&w)[0];
     assert_eq!(hand.version, None);
-    m.go_back(BOX, &hand.id, Data::Then).unwrap();
-    assert_eq!(w.read(&format!("{BOX}/Scripts/main.lua")), "by hand");
-    assert_eq!(the_box(&m).state, "hand");
-    assert!(m.auto_update().0.is_empty(), "they went back on it");
+    let kept = format!("../IcarusVanillaPlus/backups/{BOX}/{}/mod/Scripts/main.lua", hand.id);
+    assert_eq!(w.read(&kept), "by hand");
 }
 
 #[test]
@@ -192,7 +183,7 @@ fn turning_a_mod_on_installs_it_once() {
     w.write(&format!("{BOX}/in_folder.txt"), "mine");
     m.set_on(BOX, true).unwrap();
     let v = the_box(&m);
-    assert_eq!((v.on, v.version.as_deref(), v.backups.len()), (true, Some("0.1.0"), 0));
+    assert_eq!((v.on, v.version.as_deref(), backups(&w).len()), (true, Some("0.1.0"), 0));
     assert_eq!(w.read(&format!("{BOX}/in_folder.txt")), "mine");
 }
 
@@ -203,7 +194,7 @@ fn keeps_five_backups_and_every_hand_copy() {
     w.release("v0.1.0");
     let mut m = w.manager();
     for _ in 0..9 { m.install(BOX, None).unwrap(); }
-    let b = the_box(&m).backups;
+    let b = backups(&w);
     assert_eq!(b.len(), 6);
     assert_eq!(b.iter().filter(|b| b.version.is_none()).count(), 1);
 }
@@ -316,8 +307,8 @@ fn updates_itself() {
 }
 
 #[test]
-fn moves_a_mod_from_its_old_name_and_back() {
-    use manager_core::{catalog::ModInfo, install::Place};
+fn moves_a_mod_from_its_old_name() {
+    use catalog::ModInfo;
     let info = ModInfo { folder: "New_Box", old_folder: "OldBox", repo: "", name: "", about: "", key: "", server: false, simulation: "" };
     let w = World::new();
     let place = Place { ue4ss: w.mods().parent().unwrap().into() };
@@ -344,22 +335,9 @@ fn moves_a_mod_from_its_old_name_and_back() {
     assert!(switch::is_on(&w.mods(), "New_Box") && !switch::is_on(&w.mods(), "OldBox"));
     assert_eq!(w.read("OldBoxTest/Scripts/main.lua"), "another mod");
 
-    // Back to the old copy, with what was written since. Its code looks under the old name.
-    w.write("New_Box_boxes_B.txt", "changed since");
-    let id = place.backups(&info)[0].id.clone();
-    place.go_back(&info, &id, Data::Keep).unwrap();
-    assert_eq!(place.folder(&info), Some("OldBox"));
-    assert!(!w.mods().join("New_Box").exists());
-    assert_eq!(w.read("OldBox/Scripts/main.lua"), "old code");
-    assert_eq!(w.read("OldBox_boxes_B.txt"), "changed since");
-    assert!(switch::is_on(&w.mods(), "OldBox"));
-    place.go_back(&info, &id, Data::Then).unwrap();
-    assert_eq!(w.read("OldBox_boxes_B.txt"), "beside");
-    assert_eq!(w.read("OldBox_settings.txt"), "old settings");
-
     // Both names at once, switched off: one copy is left, and it stays off.
-    w.write("New_Box/Scripts/main.lua", "by hand");
-    switch::set(&w.mods(), "OldBox", false).unwrap();
+    w.write("OldBox/Scripts/main.lua", "old code");
+    switch::set(&w.mods(), "New_Box", false).unwrap();
     place.install(&info, "1.0.0", &new).unwrap();
     assert!(!w.mods().join("OldBox").exists() && !switch::is_on(&w.mods(), "New_Box"));
 }
@@ -402,12 +380,11 @@ fn updates_while_another_program_has_the_folder_open() {
     assert!(fs::rename(w.mods().join(BOX), w.mods().join("elsewhere")).is_err(), "Windows holds the folder");
     let mut m = w.manager();
     let result = m.install(BOX, None);
-    let (now, old) = (the_box(&m), w.mods().join("IcarusDumpBox/Scripts/main.lua").exists());
+    let (now, kept, old) = (the_box(&m), backups(&w).len(), w.mods().join("IcarusDumpBox/Scripts/main.lua").exists());
     drop(open);
     result.unwrap();
-    assert_eq!((now.version.as_deref(), now.backups.len(), old), (Some("0.1.0"), 2, false));
+    assert_eq!((now.version.as_deref(), kept, old), (Some("0.1.0"), 2, false));
     assert_eq!(w.read(&format!("{BOX}/viewer/map.png")), "a map");
-    m.go_back(BOX, &now.backups[0].id, Data::Keep).unwrap();
 }
 
 #[cfg(windows)]
@@ -423,7 +400,7 @@ fn a_file_in_use_leaves_the_mod_as_it_was() {
     let error = m.install(BOX, None).unwrap_err();
     assert!(error.contains("z.lua") && error.contains("Nothing was changed"), "{error}");
     for file in ["Scripts/main.lua", "Scripts/z.lua", "enabled.txt"] { assert_eq!(w.read(&format!("{BOX}/{file}")), file); }
-    assert!(the_box(&m).state == "hand" && the_box(&m).backups.is_empty());
+    assert!(the_box(&m).state == "hand" && backups(&w).is_empty());
     drop(held);
     m.install(BOX, None).unwrap();
 }
@@ -437,6 +414,7 @@ fn says_whether_the_manager_is_the_newest() {
     own_release(&w, "v99.0.0", vec![]);
     m.check().unwrap();
     assert_eq!(own(&m), (Some("99.0.0".into()), true));
+    assert_eq!(m.view().own_releases[0].version, "99.0.0");
     // Not known after a check without an answer.
     fs::write(w.root.join("releases/icarus-vanilla-plus-mod-manager.json"), "no answer").unwrap();
     assert!(m.check().is_err());

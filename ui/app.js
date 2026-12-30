@@ -50,6 +50,7 @@ function draw() {
   if (!view) return;
   document.body.classList.toggle("setup", !view.icarus);
   $("version").textContent = "Version " + view.own_version;
+  $("own-notes").hidden = !published(view.own_releases).length;
   $("where").textContent = $("where").title = view.icarus ?? "";
   $("folder").disabled = !!busy;
   $("play").disabled = !!busy || !view.icarus || view.running;
@@ -108,17 +109,18 @@ function row(m) {
     el("label", { className: "switch", title: m.on ? "On" : "Off" },
       el("input", { type: "checkbox", id: "on-" + m.folder, checked: m.on, disabled: !canSwitch(m), ariaLabel: m.name + " on",
         onchange: e => turn(m, e.target.checked) }), el("span")),
-    // For the mouse only: the Try it button does the same for the keyboard and screen readers.
-    el("img", { src: `images/${m.folder}.jpg`, alt: "", title: "Try it", onclick: () => tryOut(m.folder) }),
+    // For the mouse only: the Simulation button does the same for the keyboard and screen readers.
+    el("img", { src: `images/${m.folder}.jpg`, alt: "", title: "Simulation", onclick: () => tryOut(m.folder) }),
     el("div", {},
       el("h3", {}, m.name, m.key && el("span", { className: "tag" }, m.key), m.server && el("span", { className: "tag" }, "also on the server")),
       el("p", { className: "about" }, m.about)),
     el("div", {},
       el("div", { className: "version" }, m.version ?? (m.state === "hand" ? "By hand" : "Not installed")),
-      el("div", { className: "state " + look }, state)),
+      el("div", { className: "state " + look }, state),
+      published(m.releases).length > 0 && el("button", { id: "notes-" + m.folder, className: "link", ariaLabel: "Release notes of " + m.name, onclick: () => releaseNotes(m.name, m.releases, m.version) }, "Release notes")),
     el("div", { className: "actions" },
       m.update && el("button", { className: "go", disabled: locked, onclick: () => update(m) }, "Update"),
-      el("button", { id: "try-" + m.folder, onclick: () => tryOut(m.folder) }, "Try it"),
+      el("button", { id: "try-" + m.folder, onclick: () => tryOut(m.folder) }, "Simulation"),
       el("button", { id: "more-" + m.folder, disabled: !!busy, onclick: () => more(m.folder) }, "Versions")));
 }
 
@@ -160,6 +162,23 @@ function show(...content) {
 const close = () => $("dialog").close();
 const foot = (...left) => el("div", { className: "foot" }, el("div", {}, ...left), el("button", { onclick: close }, "Close"));
 
+const published = releases => releases.filter(r => !r.prerelease);
+
+// Only what changed. The rest of a release's text is for GitHub: how to install it, test status, checksum.
+function changes(text) {
+  const parts = text.split(/^(?=## )/m);
+  return parts.find(p => /^## Changes\s/.test(p))?.replace(/^.*\n?/, "").trim()
+    || parts.filter(p => !/^## (Install|Status|SHA-256)\s/.test(p)).join("").trim() || "No notes for this version.";
+}
+
+function releaseNotes(name, releases, installed) {
+  show(el("h2", {}, name + " release notes"),
+    ...published(releases).map((r, i) => el("details", { open: i === 0 },
+      el("summary", {}, r.version, el("small", {}, r.date), r.version === installed && el("span", { className: "state fine" }, "Installed")),
+      markdown(changes(r.notes)))),
+    foot());
+}
+
 // A mod on the server and on the PCs has to match, so say it before the change.
 const together = m => m.server ? "This mod also runs on a dedicated server. Update the server and every player together." : "";
 
@@ -170,7 +189,7 @@ function update(m) {
   show(el("h2", {}, `Update ${m.name} to ${m.newest}?`),
     m.state === "hand" && el("p", {}, "You installed this copy by hand. The manager keeps a full backup of it, and your labels, lists and settings stay."),
     m.server && el("p", {}, together(m)),
-    notes && markdown(notes),
+    notes && markdown(changes(notes)),
     el("div", { className: "foot" }, el("button", { onclick: close }, "Not now"), el("button", { className: "go", onclick: go }, "Update")));
 }
 
@@ -186,34 +205,23 @@ function more(folder) {
   show(el("h2", {}, m.name),
     el("div", { className: "row" }, el("div", {}, "Updates", m.held && el("small", {}, "Paused because you chose an older version. Pick a setting here, or press Update, to start again."),
       m.state === "hand" && el("small", {}, "You installed this copy by hand. The manager keeps a full backup of it when it updates.")), auto),
-    el("h3", {}, "Go back to a copy on this PC"),
-    ...(m.backups.length ? m.backups.map(b => el("div", { className: "row" },
-      el("div", {}, b.version ?? "Your copy, installed by hand", el("small", {}, "Replaced " + day(b.at))),
-      el("button", { disabled: locked, onclick: () => back(m, b) }, "Go back"))) : [el("small", {}, "None yet. A copy is kept each time a version changes.")]),
     el("h3", {}, "Published versions"),
-    ...(m.releases.length ? m.releases.map(r => el("div", { className: "row" },
-      el("div", {}, r.version, r.prerelease && el("span", { className: "tag" }, "test version"), el("small", {}, r.date)),
+    ...(published(m.releases).length ? published(m.releases).map(r => el("div", { className: "row" },
+      el("div", {}, r.version, el("small", {}, r.date)),
       r.version === m.version ? el("span", { className: "state fine" }, "Installed")
-        : el("button", { disabled: locked, onclick: () => pick(m, r) }, "Install"))) : [el("small", {}, "None yet.")]),
+        : el("button", { disabled: locked, onclick: () => pick(m, r) }, older(m, r) ? "Go back" : "Install"))) : [el("small", {}, "None yet.")]),
     foot());
 }
 
+const older = (m, r) => m.version && m.releases.indexOf(r) > m.releases.findIndex(x => x.version === m.version);
+
 function pick(m, r) {
-  show(el("h2", {}, `Install ${m.name} ${r.version}?`),
-    el("p", {}, "Your labels, lists and settings stay as they are. An older version may not be able to read them. If so, go back to a copy on this PC, which can bring its own saved files along."),
+  const back = older(m, r);
+  show(el("h2", {}, back ? `Go back to ${m.name} ${r.version}?` : `Install ${m.name} ${r.version}?`),
+    el("p", {}, "Your labels, lists and settings stay as they are." + (back ? " An older version may not be able to read what a newer one saved. If so, update the mod again." : "")),
     m.server && el("p", {}, together(m)),
     el("div", { className: "foot" }, el("button", { onclick: () => more(m.folder) }, "Not now"),
-      el("button", { className: "go", onclick: () => { close(); run("install", { folder: m.folder, version: r.version }, `Installing ${m.name} ${r.version}…`); } }, "Install")));
-}
-
-function back(m, b) {
-  const go = data => { close(); run("go_back", { folder: m.folder, id: b.id, data }, `Going back on ${m.name}…`); };
-  show(el("h2", {}, `Go back to ${b.version ?? "your own copy"} of ${m.name}?`),
-    m.server && el("p", {}, together(m)),
-    el("div", { className: "choices" },
-      el("button", { onclick: () => go("then") }, "Use the saved files from then", el("small", {}, `Labels, lists and settings as they were on ${day(b.at)}. Safest for an older version. What you have now goes into a backup.`)),
-      el("button", { onclick: () => go("keep") }, "Keep the saved files I have now", el("small", {}, "Nothing you wrote since is lost, but an older version may not be able to read it."))),
-    el("div", { className: "foot" }, el("button", { onclick: () => more(m.folder) }, "Not now")));
+      el("button", { className: "go", onclick: () => { close(); run("install", { folder: m.folder, version: r.version }, `Installing ${m.name} ${r.version}…`); } }, back ? "Go back" : "Install")));
 }
 
 // Shows something once. Closing it in any way counts as read.
@@ -243,6 +251,7 @@ function welcome() {
 }
 
 $("folder").onclick = chooseFolder;
+$("own-notes").onclick = () => releaseNotes("Mod manager", view.own_releases, view.own_version);
 $("play").onclick = () => run("play", {}, "Updating mods and starting Icarus…");
 $("restart").onclick = () => run("update_self", { asked: true }, `Updating the manager to ${view.own_newest}…`);
 $("check").onclick = () => run("check", {}, "Checking for updates…");

@@ -1,5 +1,6 @@
 //! Changing a mod's folder. Nothing is ever deleted outright: the folder that was there, and the
-//! mod's saved files, go into a backup first.
+//! mod's saved files, go into a backup first. The window doesn't offer those: they are there to undo
+//! a change that fails, and to get files back by hand.
 //!
 //! ue4ss/Mods/<Folder>/mod-manager.json   which version is installed, and which files came with it
 //! ue4ss/Mods/<Folder>_*                  files the mod saves beside its folder
@@ -34,11 +35,6 @@ pub struct Backup {
     /// The folder it was in, which is the old name for a copy from before the rename.
     pub folder: String,
 }
-
-/// What happens to a player's saved labels, lists and settings when going back.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Data { Keep, Then }
 
 pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
@@ -100,42 +96,6 @@ impl Place {
         }
         write_json(&new.join(MARKER), &Marker { version: version.into(), files })?;
         self.swap(info, info.folder, &new)
-    }
-
-    pub fn go_back(&self, info: &ModInfo, id: &str, data: Data) -> Result<()> {
-        let backup = self.backups(info).into_iter().find(|b| b.id == id).ok_or("That copy is gone.")?;
-        let from = self.backups_of(info).join(&backup.id);
-        let then = from.join("mod");
-        let marker = read_marker(&then);
-        // Back under the name it had, because its code looks for its saved files under that name.
-        let target = [info.folder, info.old_folder].into_iter().find(|f| *f == backup.folder).ok_or("That copy can't be used.")?;
-        let new = self.staging()?.join(target);
-        for file in all_files(&then)? {
-            let packaged = marker.as_ref().map_or(true, |m| m.files.contains(&file) || file == MARKER);
-            if packaged || data == Data::Then { copy(&then.join(&file), &new.join(&file))?; }
-        }
-        if let (Data::Keep, Some(current)) = (data, self.folder(info)) {
-            let current = self.mods().join(current);
-            for file in player_files(&current)? {
-                if marker.as_ref().is_some_and(|m| m.files.contains(&file)) { continue; }
-                copy(&current.join(&file), &new.join(&file))?;
-            }
-        }
-        // Read the old saved files before the swap, which may drop the oldest backup.
-        let mut kept = Vec::new();
-        if data == Data::Then {
-            for file in all_files(&from.join("kept"))? {
-                let bytes = fs::read(from.join("kept").join(&file)).map_err(why("Could not read the saved files"))?;
-                kept.push((file, bytes));
-            }
-        }
-        self.swap(info, target, &new)?;
-        if data == Data::Then {
-            let failed = "The older version is in place, but its saved files could not all be put back";
-            for file in self.kept(target)? { fs::remove_file(file).map_err(why(failed))?; }
-            for (file, bytes) in kept { fs::write(self.mods().join(file), bytes).map_err(why(failed))?; }
-        }
-        Ok(())
     }
 
     /// Puts `new` in place as the folder `target`, and keeps the mod on or off as it was. A new mod

@@ -93,7 +93,7 @@ async function openInChromium() {
 
   // Look at every simulation, then turn on the first mod from there.
   const sim = page.locator("#sim");
-  await button(mod("Minimap"), "Try it").click();
+  await button(mod("Minimap"), "Simulation").click();
   for (const [width, height] of [[1080, 760], [760, 520]]) {
     await page.setViewportSize({ width, height });
     for (const folder of fs.readdirSync(path.join(__dirname, "../sims")).map(f => f.replace(".html", ""))) {
@@ -116,7 +116,8 @@ async function openInChromium() {
 
   await button(mod("Box Sorting"), "Update").click();
   const notes = dialog.locator(".markdown");
-  await notes.getByRole("heading", { name: "What changed", exact: true }).waitFor();
+  await notes.getByRole("heading", { name: "Fixed", exact: true }).waitFor();
+  assert(!/By hand|ffff|pretend release/.test(await notes.innerText()), "only what changed");
   assert.equal(await notes.locator("ul li").count(), 2);
   assert.equal(await notes.locator("strong").innerText(), "labels");
   assert.equal(await notes.locator("p code").innerText(), "Mods\\");
@@ -151,13 +152,22 @@ async function openInChromium() {
 
   await button(mod("Box Sorting"), "Versions").click();
   await shot("4-versions");
-  await dialog.locator(".row", { hasText: "Your copy" }).getByRole("button", { name: "Go back" }).click();
+  assert.equal(await dialog.getByText("on this PC").count(), 0);
+  await dialog.locator(".row", { hasText: "0.1.0" }).getByRole("button", { name: "Go back" }).click();
   await shot("5-go-back");
-  await dialog.getByRole("button", { name: /Use the saved files from then/ }).click(); await idle();
-  assert.match(await mod("Box Sorting").innerText(), /By hand/);
+  await button(dialog, "Go back").click(); await idle();
+  assert.match(await mod("Box Sorting").innerText(), /0\.1\.0[\s\S]*Staying here/);
   await button(page, "Check for updates").click(); await idle();
-  assert.match(await mod("Box Sorting").innerText(), /By hand[\s\S]*Staying here/, "their own copy stays after going back to it");
-  assert(fs.existsSync(path.join(mods, "IcarusDumpBox")) && !fs.existsSync(path.join(mods, "IcarusVanillaPlus_BoxSorting")));
+  assert.match(await mod("Box Sorting").innerText(), /0\.1\.0[\s\S]*Staying here/, "it stays after going back");
+  assert.equal(fs.readFileSync(path.join(mods, "IcarusVanillaPlus_BoxSorting/boxes_TEST.txt"), "utf8"), "made-up labels\n");
+
+  await mod("Box Sorting").getByRole("button", { name: "Release notes" }).click();
+  assert.equal(await dialog.locator("details").count(), 2);
+  assert(await dialog.getByText("Another thing").first().isVisible());
+  await dialog.locator("summary", { hasText: "0.1.0" }).click();
+  await shot("11-release-notes");
+  await button(dialog, "Close").click();
+  assert.equal(await page.locator("#own-notes").isVisible(), !!app); // the kit has the manager's release only for the real app
 
   // While Icarus runs, mods can be turned on and off, but not updated.
   await page.evaluate(() => { view.running = true; draw(); });
@@ -189,6 +199,9 @@ async function openInChromium() {
   await shot("10-restart-small-window");
   await page.setViewportSize({ width: 1080, height: 760 });
   await shot("10-restart");
+  await page.locator("#own-notes").click();
+  await dialog.getByText("100.0.0").waitFor();
+  await button(dialog, "Close").click();
   const closed = new Promise(done => browser.once("disconnected", done));
   await button(page, "Restart to update").click();
   if (app) {

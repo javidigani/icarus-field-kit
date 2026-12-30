@@ -1,3 +1,4 @@
-# 1.3.2
+# 1.4.0
 
-- Updated the simulations of the Upkeep Board and the Icon Bar to match their mods.
+- Added release notes for every mod and for the manager.
+- Going back now only offers published versions.

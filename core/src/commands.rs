@@ -21,10 +21,6 @@ impl Manager {
             }
             "start" => self.start()?,
             "install" => self.install(folder, args["version"].as_str())?,
-            "go_back" => {
-                let data = serde_json::from_value(args["data"].clone()).map_err(why("Unknown choice"))?;
-                self.go_back(folder, args["id"].as_str().unwrap_or(""), data)?
-            }
             "set_on" => self.set_on(folder, args["on"].as_bool().ok_or("On or off?")?)?,
             "set_auto" => {
                 self.set_auto(folder, args["auto"].as_bool())?;
