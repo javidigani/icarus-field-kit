@@ -2,7 +2,7 @@
 use crate::{
     catalog::{self, ModInfo},
     game, own, install::{self, now, Place},
-    releases::{version, Release, Source},
+    releases::{is_test, version, Release, Source},
     switch, why, Result,
 };
 use serde::{Deserialize, Serialize};
@@ -22,6 +22,8 @@ struct Saved {
     /// The version whose welcome or release notes the player has closed.
     seen: Option<String>,
     auto: bool,
+    /// Get test versions of the mods and the manager, and the experimental mods.
+    tests: bool,
     mods: BTreeMap<String, Choice>,
     checked: BTreeMap<String, Checked>,
     /// The manager's own releases.
@@ -35,6 +37,8 @@ struct Saved {
 struct Choice {
     /// None follows the setting for all mods.
     auto: Option<bool>,
+    /// Test versions of this mod. None follows the setting for all mods.
+    tests: Option<bool>,
     /// The player went back to an older version, so it is not updated by itself.
     held: bool,
 }
@@ -42,6 +46,9 @@ struct Choice {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Checked { releases: Vec<Release> }
+
+#[derive(Serialize)]
+pub struct GroupView { pub name: &'static str, pub together: &'static str, pub folders: Vec<&'static str> }
 
 #[derive(Serialize)]
 pub struct View {
@@ -57,11 +64,12 @@ pub struct View {
     pub own_newest: Option<String>,
     pub own_update: bool,
     pub own_releases: Vec<Release>,
-    pub groups: &'static [catalog::Group],
+    pub groups: Vec<GroupView>,
     pub ue4ss: bool,
     pub ue4ss_version: &'static str,
     pub running: bool,
     pub auto: bool,
+    pub tests: bool,
     pub checked_at: u64,
     pub test: bool,
     pub mods: Vec<ModView>,
@@ -76,10 +84,19 @@ pub struct ModView {
     pub on: bool,
     pub newest: Option<String>,
     pub update: bool,
+    /// It is a test version, and the player doesn't get those any more: the newest published one
+    /// replaces it.
+    pub leaving: bool,
+    /// The installed version is one for testers.
+    pub testing: bool,
+    /// Not one of the standard mods yet: it has no version 1.0.0 or later.
+    pub experimental: bool,
     /// The update will be installed without asking, once Icarus is closed.
     pub due: bool,
     pub auto: Option<bool>,
+    pub tests: Option<bool>,
     pub held: bool,
+    /// The ones on offer: published, and test versions if the player gets those.
     pub releases: Vec<Release>,
 }
 
@@ -88,8 +105,21 @@ pub struct Manager {
     source: Source,
     saved: Saved,
     running: fn() -> Result<bool>,
-    own_newest: Option<String>,
+    own_checked: bool,
     is_new: bool,
+}
+
+const EXPERIMENTS: (&str, &str) = ("Experiments", "New mods we are still trying out. They only show here while you get test versions.");
+
+fn testing(v: &str) -> bool { version(v).is_some_and(|v| is_test(&v)) }
+
+fn on_offer(releases: &[Release], tests: bool) -> impl Iterator<Item = &Release> {
+    releases.iter().filter(move |r| tests || !r.prerelease)
+}
+
+/// Whether to go from one version to another by itself. Down only to leave a test version.
+fn leaves(have: &str, newest: &str, tests: bool) -> bool {
+    !tests && testing(have) && !testing(newest) && version(newest) < version(have)
 }
 
 /// This version's release notes, without the heading that names the version.
@@ -103,7 +133,7 @@ impl Manager {
     pub fn new(home: &Path, source: Source) -> Self {
         let file = home.join("settings.json");
         let saved = fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        let mut me = Self { file, source, saved, running: game::running, own_newest: None, is_new: false };
+        let mut me = Self { file, source, saved, running: game::running, own_checked: false, is_new: false };
         // Versions before 1.2.0 didn't keep `seen`, but those players know the manager already.
         me.is_new = me.saved.seen.is_none() && me.saved.icarus.is_none();
         // The player may have moved the game since. Then it is searched and confirmed again.
@@ -155,11 +185,20 @@ impl Manager {
     pub fn update_self(&self, exe: &Path) -> Result<Option<String>> {
         // No answer from GitHub is not worth a warning here: checking the mods will tell.
         let Ok(releases) = self.source.list(catalog::OWN_REPO, catalog::OWN_ZIP) else { return Ok(None) };
-        let Some(newest) = releases.iter().find(|r| !r.prerelease) else { return Ok(None) };
-        if version(&newest.version) <= version(OWN_VERSION) { return Ok(None); }
+        let Some(newest) = on_offer(&releases, self.saved.tests).next() else { return Ok(None) };
+        if !self.own_moves_to(&newest.version) { return Ok(None); }
         let zip = self.source.download(&newest.url, &newest.sha256)?;
         own::replace(exe, &zip)?;
         Ok(Some(newest.version.clone()))
+    }
+
+    fn own_moves_to(&self, newest: &str) -> bool {
+        version(newest) > version(OWN_VERSION) || leaves(OWN_VERSION, newest, self.saved.tests)
+    }
+
+    /// The manager's newest version. None: the last check didn't find out.
+    fn own_newest(&self) -> Option<String> {
+        self.own_checked.then(|| on_offer(&self.saved.own, self.saved.tests).next().map_or(OWN_VERSION.into(), |r| r.version.clone()))
     }
 
     fn win64(&self) -> Result<PathBuf> {
@@ -186,23 +225,34 @@ impl Manager {
 
     pub fn view(&self) -> View {
         let place = self.place().ok();
+        let own_newest = self.own_newest();
+        let mods: Vec<ModView> = catalog::MODS.iter().map(|m| self.view_mod(m, place.as_ref()))
+            .filter(|m| self.saved.tests || !m.experimental).collect();
+        let pick = |folders: &[&'static str], experimental| folders.iter().copied()
+            .filter(|f| mods.iter().any(|m| m.info.folder == *f && m.experimental == experimental)).collect::<Vec<_>>();
+        let mut groups: Vec<GroupView> = catalog::GROUPS.iter()
+            .map(|g| GroupView { name: g.name, together: g.together, folders: pick(g.folders, false) }).collect();
+        let all: Vec<_> = catalog::MODS.iter().map(|m| m.folder).collect();
+        groups.push(GroupView { name: EXPERIMENTS.0, together: EXPERIMENTS.1, folders: pick(&all, true) });
+        groups.retain(|g| !g.folders.is_empty());
         View {
             icarus: self.saved.icarus.clone(),
             welcome: self.is_new,
             news: (!self.is_new && self.saved.seen.as_deref().and_then(version) < version(OWN_VERSION)).then(notes),
             found: if self.saved.icarus.is_none() { self.search() } else { Vec::new() },
             own_version: OWN_VERSION,
-            own_update: self.own_newest.as_deref().is_some_and(|new| version(new) > version(OWN_VERSION)),
-            own_newest: self.own_newest.clone(),
-            own_releases: self.saved.own.clone(),
-            groups: catalog::GROUPS,
+            own_update: own_newest.as_deref().is_some_and(|new| self.own_moves_to(new)),
+            own_newest,
+            own_releases: on_offer(&self.saved.own, self.saved.tests).cloned().collect(),
+            groups,
             ue4ss: place.is_some(),
             ue4ss_version: UE4SS_VERSION,
             running: (self.running)().unwrap_or(false),
             auto: self.saved.auto,
+            tests: self.saved.tests,
             checked_at: self.saved.checked_at,
             test: self.is_test(),
-            mods: catalog::MODS.iter().map(|m| self.view_mod(m, place.as_ref())).collect(),
+            mods,
         }
     }
 
@@ -212,38 +262,45 @@ impl Manager {
         let folder = place.and_then(|p| p.folder(info));
         let there = folder.is_some();
         let marker = place.zip(folder).and_then(|(p, f)| p.marker(f));
-        let newest = checked.releases.iter().find(|r| !r.prerelease).map(|r| r.version.clone());
+        let experimental = !checked.releases.is_empty() && checked.releases.iter().all(|r| r.version.starts_with("0."));
+        let tests = self.tests(info.folder);
+        let releases: Vec<Release> = on_offer(&checked.releases, tests).cloned().collect();
+        let newest = releases.first().map(|r| r.version.clone());
         let current = marker.map(|m| m.version);
         let update = there && match (&current, &newest) {
             (Some(have), Some(new)) => version(new) > version(have),
             (None, Some(_)) => true,
             _ => false,
         };
+        let leaving = there && current.as_deref().zip(newest.as_deref()).is_some_and(|(have, new)| leaves(have, new, tests));
         ModView {
             info: info.clone(),
             state: if !there { "none" } else if current.is_some() { "managed" } else { "hand" },
+            testing: there && current.as_deref().is_some_and(testing),
             version: current.filter(|_| there),
             on: place.zip(folder).is_some_and(|(p, f)| switch::is_on(&p.mods(), f)),
-            due: update && !choice.held && choice.auto.unwrap_or(self.saved.auto),
-            newest, update,
+            // Turning test versions off asks for the published one, also when updates are by hand.
+            due: leaving || update && !choice.held && choice.auto.unwrap_or(self.saved.auto),
+            newest, update, leaving, experimental,
             auto: choice.auto,
+            tests: choice.tests,
             held: choice.held,
-            releases: checked.releases,
+            releases,
         }
     }
 
     /// Asks GitHub for each mod's releases. A mod without any is a normal answer. When GitHub can't
     /// be asked, that is so for every mod: the last known releases and the last time stay.
     pub fn check(&mut self) -> Result<()> {
-        self.own_newest = None;
+        self.own_checked = false;
         let failed = |e| format!("Could not check for updates. {e}");
         for info in catalog::MODS {
             let releases = self.source.list(info.repo, info.folder).map_err(failed)?;
             self.saved.checked.insert(info.folder.into(), Checked { releases });
         }
         let own = self.source.list(catalog::OWN_REPO, catalog::OWN_ZIP).map_err(failed)?;
-        self.own_newest = Some(own.iter().find(|r| !r.prerelease).map_or(OWN_VERSION.into(), |r| r.version.clone()));
         self.saved.own = own;
+        self.own_checked = true;
         self.saved.checked_at = now();
         self.save()
     }
@@ -258,9 +315,10 @@ impl Manager {
         let info = catalog::find(folder).ok_or("That is not one of our mods.")?;
         let place = self.place()?;
         let checked = self.saved.checked.get(folder).cloned().unwrap_or_default();
-        let newest = checked.releases.iter().find(|r| !r.prerelease);
+        let releases: Vec<&Release> = on_offer(&checked.releases, self.tests(folder)).collect();
+        let newest = releases.first().copied();
         let release = match wanted {
-            Some(v) => checked.releases.iter().find(|r| r.version == v),
+            Some(v) => releases.iter().copied().find(|r| r.version == v),
             None => newest,
         }.ok_or_else(|| format!("{} has no release to install yet.", info.name))?;
         let zip = self.source.download(&release.url, &release.sha256)?;
@@ -284,6 +342,26 @@ impl Manager {
     }
 
     pub fn set_auto_all(&mut self, auto: bool) -> Result<()> { self.saved.auto = auto; self.save() }
+
+    fn tests(&self, folder: &str) -> bool {
+        self.saved.mods.get(folder).and_then(|c| c.tests).unwrap_or(self.saved.tests)
+    }
+
+    /// Without test versions there are no experimental mods, so those are turned off.
+    pub fn set_tests_all(&mut self, tests: bool) -> Result<()> {
+        if !tests {
+            let on: Vec<_> = self.view().mods.into_iter().filter(|m| m.experimental && m.on).map(|m| m.info.folder).collect();
+            for folder in on { self.set_on(folder, false)?; }
+        }
+        self.saved.tests = tests;
+        self.save()
+    }
+
+    pub fn set_tests(&mut self, folder: &str, tests: Option<bool>) -> Result<()> {
+        catalog::find(folder).ok_or("That is not one of our mods.")?;
+        self.saved.mods.entry(folder.into()).or_default().tests = tests;
+        self.save()
+    }
 
     pub fn set_auto(&mut self, folder: &str, auto: Option<bool>) -> Result<()> {
         catalog::find(folder).ok_or("That is not one of our mods.")?;

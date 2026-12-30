@@ -65,18 +65,18 @@ fn backups(w: &World) -> Vec<Backup> {
 #[test]
 fn installs_updates_and_keeps_saved_files() {
     let mut w = World::new();
-    w.release("v0.1.0");
+    w.release("v1.1.0");
     let mut m = w.manager();
     m.install(BOX, None).unwrap();
     let v = the_box(&m);
-    assert_eq!((v.state, v.version.as_deref(), v.on, v.update), ("managed", Some("0.1.0"), true, false));
+    assert_eq!((v.state, v.version.as_deref(), v.on, v.update), ("managed", Some("1.1.0"), true, false));
     w.write(&format!("{BOX}_boxes_A.txt"), "labels");
     w.write(&format!("{BOX}/in_folder.txt"), "mine");
-    w.release("v0.2.0");
+    w.release("v1.2.0");
     m.check().unwrap();
     assert!(the_box(&m).update);
     m.install(BOX, None).unwrap();
-    assert_eq!(w.read(&format!("{BOX}/Scripts/main.lua")), "code v0.2.0");
+    assert_eq!(w.read(&format!("{BOX}/Scripts/main.lua")), "code v1.2.0");
     assert!(!w.mods().join(BOX).join("Scripts/only_v0.1.0.lua").exists());
     assert_eq!(w.read(&format!("{BOX}/in_folder.txt")), "mine");
     assert_eq!(w.read(&format!("{BOX}_boxes_A.txt")), "labels");
@@ -85,16 +85,16 @@ fn installs_updates_and_keeps_saved_files() {
 #[test]
 fn going_back_keeps_saved_files_and_stays() {
     let mut w = World::new();
-    w.release("v0.1.0");
-    w.release("v0.2.0");
+    w.release("v1.1.0");
+    w.release("v1.2.0");
     let mut m = w.manager();
     m.install(BOX, None).unwrap();
     w.write(&format!("{BOX}_boxes_A.txt"), "labels");
-    m.install(BOX, Some("0.1.0")).unwrap();
-    assert_eq!(w.read(&format!("{BOX}/Scripts/main.lua")), "code v0.1.0");
+    m.install(BOX, Some("1.1.0")).unwrap();
+    assert_eq!(w.read(&format!("{BOX}/Scripts/main.lua")), "code v1.1.0");
     assert_eq!(w.read(&format!("{BOX}_boxes_A.txt")), "labels");
     let v = the_box(&m);
-    assert!(v.held && v.update && v.version.as_deref() == Some("0.1.0"));
+    assert!(v.held && v.update && v.version.as_deref() == Some("1.1.0"));
     // Held: not updated by itself, even with updates on.
     m.set_auto_all(true).unwrap();
     assert!(m.auto_update().0.is_empty());
@@ -109,7 +109,7 @@ fn takes_over_a_copy_installed_by_hand() {
     w.write(&format!("{BOX}/Scripts/config.lua"), "my settings");
     w.write(&format!("{BOX}/boxes_A.txt"), "labels");
     w.write(&format!("{BOX}/enabled.txt"), "");
-    w.release("v0.1.0");
+    w.release("v1.1.0");
     let mut m = w.manager();
     assert_eq!(the_box(&m).state, "hand");
     assert!(m.auto_update().0.is_empty(), "never replaced while updates are off");
@@ -121,7 +121,7 @@ fn takes_over_a_copy_installed_by_hand() {
     m = m.with_running(|| Ok(false));
     let v = m.call("look_again", &on).unwrap();
     assert!(v["note"].as_str().unwrap().starts_with("Updated Box Sorting."));
-    assert_eq!(w.read(&format!("{BOX}/Scripts/main.lua")), "code v0.1.0");
+    assert_eq!(w.read(&format!("{BOX}/Scripts/main.lua")), "code v1.1.0");
     assert_eq!(w.read(&format!("{BOX}/Scripts/config.lua")), "my settings");
     assert_eq!(w.read(&format!("{BOX}/boxes_A.txt")), "labels");
     let hand = &backups(&w)[0];
@@ -135,13 +135,13 @@ fn off_clears_both_switches_and_survives_an_update() {
     let mut w = World::new();
     let list = "Other : 1\r\nIcarusVanillaPlus_BoxSorting : 1\r\n\r\n; Built-in keybinds, do not move up!\r\nKeybinds : 1\r\n";
     w.write("mods.txt", list);
-    w.release("v0.1.0");
+    w.release("v1.1.0");
     let mut m = w.manager();
     m.install(BOX, None).unwrap();
     m.set_on(BOX, false).unwrap();
     assert!(!switch::is_on(&w.mods(), BOX));
     assert_eq!(w.read("mods.txt"), list.replace("IcarusVanillaPlus_BoxSorting : 1", "IcarusVanillaPlus_BoxSorting : 0"));
-    w.release("v0.2.0");
+    w.release("v1.2.0");
     m.check().unwrap();
     m.install(BOX, None).unwrap();
     assert!(!the_box(&m).on);
@@ -152,21 +152,21 @@ fn off_clears_both_switches_and_survives_an_update() {
 #[test]
 fn refuses_bad_zips_and_a_running_game() {
     let mut w = World::new();
-    w.release("v0.1.0");
+    w.release("v1.1.0");
     let mut m = w.manager();
     m.install(BOX, None).unwrap();
     let main = format!("{BOX}/Scripts/main.lua");
-    w.release_zip("v0.2.0", zip(&[(&main, "x")]), Some("0".repeat(64)));
-    w.release_zip("v0.3.0", zip(&[(&main, "x"), ("IcarusVanillaPlus_BoxSorting/../../evil.lua", "x")]), None);
-    w.release_zip("v0.4.0", zip(&[(&main, "x"), ("Other/Scripts/main.lua", "x")]), None);
+    w.release_zip("v1.2.0", zip(&[(&main, "x")]), Some("0".repeat(64)));
+    w.release_zip("v1.3.0", zip(&[(&main, "x"), ("IcarusVanillaPlus_BoxSorting/../../evil.lua", "x")]), None);
+    w.release_zip("v1.4.0", zip(&[(&main, "x"), ("Other/Scripts/main.lua", "x")]), None);
     m.check().unwrap();
-    for v in ["0.2.0", "0.3.0", "0.4.0"] {
+    for v in ["1.2.0", "1.3.0", "1.4.0"] {
         assert!(m.install(BOX, Some(v)).is_err(), "{v}");
-        assert_eq!(w.read(&main), "code v0.1.0");
+        assert_eq!(w.read(&main), "code v1.1.0");
     }
     for running in [(|| Ok(true)) as fn() -> manager_core::Result<bool>, || Err("unknown".into())] {
         let mut m = w.manager().with_running(running);
-        assert!(m.install(BOX, Some("0.1.0")).is_err());
+        assert!(m.install(BOX, Some("1.1.0")).is_err());
     }
 }
 
@@ -175,7 +175,7 @@ fn turning_a_mod_on_installs_it_once() {
     let mut w = World::new();
     let mut m = w.manager();
     assert!(m.set_on(BOX, true).is_err()); // no release yet
-    w.release("v0.1.0");
+    w.release("v1.1.0");
     m.check().unwrap();
     m.set_on(BOX, true).unwrap();
     m.set_on(BOX, false).unwrap();
@@ -183,7 +183,7 @@ fn turning_a_mod_on_installs_it_once() {
     w.write(&format!("{BOX}/in_folder.txt"), "mine");
     m.set_on(BOX, true).unwrap();
     let v = the_box(&m);
-    assert_eq!((v.on, v.version.as_deref(), backups(&w).len()), (true, Some("0.1.0"), 0));
+    assert_eq!((v.on, v.version.as_deref(), backups(&w).len()), (true, Some("1.1.0"), 0));
     assert_eq!(w.read(&format!("{BOX}/in_folder.txt")), "mine");
 }
 
@@ -191,7 +191,7 @@ fn turning_a_mod_on_installs_it_once() {
 fn keeps_five_backups_and_every_hand_copy() {
     let mut w = World::new();
     w.write(&format!("{BOX}/Scripts/main.lua"), "by hand");
-    w.release("v0.1.0");
+    w.release("v1.1.0");
     let mut m = w.manager();
     for _ in 0..9 { m.install(BOX, None).unwrap(); }
     let b = backups(&w);
@@ -368,7 +368,7 @@ fn opens_only_web_links() {
 fn updates_while_another_program_has_the_folder_open() {
     use std::os::windows::fs::OpenOptionsExt;
     let mut w = World::new();
-    w.release("v0.1.0");
+    w.release("v1.1.0");
     for folder in [BOX, "IcarusDumpBox"] {
         w.write(&format!("{folder}/Scripts/main.lua"), "by hand");
         w.write(&format!("{folder}/viewer/map.png"), "a map");
@@ -383,7 +383,7 @@ fn updates_while_another_program_has_the_folder_open() {
     let (now, kept, old) = (the_box(&m), backups(&w).len(), w.mods().join("IcarusDumpBox/Scripts/main.lua").exists());
     drop(open);
     result.unwrap();
-    assert_eq!((now.version.as_deref(), kept, old), (Some("0.1.0"), 2, false));
+    assert_eq!((now.version.as_deref(), kept, old), (Some("1.1.0"), 2, false));
     assert_eq!(w.read(&format!("{BOX}/viewer/map.png")), "a map");
 }
 
@@ -392,7 +392,7 @@ fn updates_while_another_program_has_the_folder_open() {
 fn a_file_in_use_leaves_the_mod_as_it_was() {
     use std::os::windows::fs::OpenOptionsExt;
     let mut w = World::new();
-    w.release("v0.1.0");
+    w.release("v1.1.0");
     for file in ["Scripts/main.lua", "Scripts/z.lua", "enabled.txt"] { w.write(&format!("{BOX}/{file}"), file); }
     let mut m = w.manager();
     // Others may read it, but not move it.
@@ -424,16 +424,16 @@ fn says_whether_the_manager_is_the_newest() {
 #[test]
 fn turns_mods_on_and_off_while_the_game_runs() {
     let mut w = World::new();
-    w.release("v0.1.0");
+    w.release("v1.1.0");
     let mut m = w.manager().with_running(|| Ok(true));
     m.set_on(BOX, true).unwrap(); // installs it
-    assert!(the_box(&m).on && the_box(&m).version.as_deref() == Some("0.1.0"));
+    assert!(the_box(&m).on && the_box(&m).version.as_deref() == Some("1.1.0"));
     m.set_on(BOX, false).unwrap();
     assert!(!the_box(&m).on);
-    w.release("v0.2.0");
+    w.release("v1.2.0");
     m.check().unwrap();
     m.set_on(BOX, true).unwrap();
-    assert_eq!(the_box(&m).version.as_deref(), Some("0.1.0"), "turning it on is no update");
+    assert_eq!(the_box(&m).version.as_deref(), Some("1.1.0"), "turning it on is no update");
     assert!(m.install(BOX, None).is_err());
 }
 
@@ -469,6 +469,102 @@ fn welcomes_new_players_and_shows_news_after_an_update() {
 #[test]
 fn the_release_notes_are_for_this_version_and_short() {
     let notes = include_str!("../../RELEASE_NOTES.md");
-    assert_eq!(notes.lines().next().unwrap().trim(), format!("# {}", env!("CARGO_PKG_VERSION")));
+    assert_eq!(notes.lines().next().unwrap().trim(), format!("# {}", env!("CARGO_PKG_VERSION").split('-').next().unwrap()), "a test version has the notes of the version it becomes");
     assert!(notes.len() < 400, "players read these in a pop-up");
+}
+
+#[test]
+fn test_versions_come_and_go_with_the_switch() {
+    let mut w = World::new();
+    w.release("v1.2.0");
+    for n in 1..=7 { w.release(&format!("v1.3.0-test.{n}")); }
+    let mut m = w.manager();
+    let main = format!("{BOX}/Scripts/main.lua");
+    let labels = format!("{BOX}_boxes_A.txt");
+    m.install(BOX, None).unwrap();
+    m.set_auto_all(true).unwrap();
+    assert_eq!((the_box(&m).newest.as_deref(), the_box(&m).releases.len()), (Some("1.2.0"), 1), "not on offer");
+    assert!(m.install(BOX, Some("1.3.0-test.1")).is_err());
+
+    // Every step keeps the saved files, and more than five test versions don't push out the ones from before.
+    w.write(&labels, "before");
+    m.set_tests(BOX, Some(true)).unwrap();
+    for n in 1..=7 {
+        m.install(BOX, Some(&format!("1.3.0-test.{n}"))).unwrap();
+        w.write(&labels, &format!("test {n}"));
+    }
+    let v = the_box(&m);
+    assert!(v.testing && !v.update && !v.leaving && v.version.as_deref() == Some("1.3.0-test.7"));
+
+    // Off: back to the published version, also when updates are by hand, with the files from before.
+    m.set_auto_all(false).unwrap();
+    m = m.with_running(|| Ok(true));
+    m.call("set_tests", &serde_json::json!({ "folder": BOX, "tests": false })).unwrap();
+    assert!(the_box(&m).leaving && the_box(&m).due, "waits until Icarus is closed");
+    m = m.with_running(|| Ok(false));
+    let v = m.call("look_again", &serde_json::json!({})).unwrap();
+    assert_eq!(v["note"], "Updated Box Sorting. If you play on a dedicated server, update Box Sorting there too.");
+    assert_eq!((w.read(&main), w.read(&labels)), ("code v1.2.0".into(), "before".into()));
+    assert!(!the_box(&m).leaving && !the_box(&m).held && !the_box(&m).due);
+
+    // On to the published version: what was saved during the test stays.
+    m.set_tests_all(true).unwrap();
+    m.set_tests(BOX, None).unwrap();
+    m.install(BOX, None).unwrap();
+    w.write(&labels, "during");
+    w.release("v1.3.0");
+    m.check().unwrap();
+    m.set_tests_all(false).unwrap();
+    assert!(the_box(&m).update && !the_box(&m).leaving);
+    m.install(BOX, None).unwrap();
+    assert_eq!((w.read(&main), w.read(&labels)), ("code v1.3.0".into(), "during".into()));
+}
+
+#[test]
+fn experimental_mods_only_show_with_test_versions() {
+    let mut w = World::new();
+    w.release("v0.1.0");
+    let mut m = w.manager();
+    let shown = |m: &Manager| m.view().mods.iter().any(|x| x.info.folder == BOX);
+    let group = |m: &Manager| m.view().groups.iter().find(|g| g.folders.contains(&BOX)).map(|g| g.name);
+    assert!(!shown(&m) && group(&m).is_none());
+    m.set_tests_all(true).unwrap();
+    assert_eq!(group(&m), Some("Experiments"));
+    m.set_on(BOX, true).unwrap();
+    assert!(the_box(&m).on && the_box(&m).experimental);
+    m.set_tests_all(false).unwrap();
+    assert!(!shown(&m) && !switch::is_on(&w.mods(), BOX) && w.mods().join(BOX).exists());
+    // 1.0.0 makes it one of the standard mods, for everyone.
+    w.release("v1.0.0");
+    m.check().unwrap();
+    assert_eq!(group(&m), Some("Find your things"));
+    let v = the_box(&m);
+    assert!(v.update && !v.leaving && !v.on);
+}
+
+#[test]
+fn the_manager_gets_its_own_test_versions() {
+    let w = World::new();
+    let exe = w.root.join("App.exe");
+    fs::write(&exe, "old").unwrap();
+    own_release(&w, "v99.0.0-test.1", zip(&[("App.exe", "test")]));
+    let mut m = w.manager();
+    assert_eq!((m.update_self(&exe), m.view().own_update), (Ok(None), false));
+    m.set_tests_all(true).unwrap();
+    assert!(m.view().own_update);
+    assert_eq!(m.update_self(&exe), Ok(Some("99.0.0-test.1".into())));
+}
+
+/// Settings from 1.4.0, with releases it had looked up.
+#[test]
+fn keeps_the_settings_of_earlier_versions() {
+    let w = World::new();
+    drop(w.manager());
+    let file = w.root.join("home/settings.json");
+    let mut saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    saved.as_object_mut().unwrap().remove("tests");
+    saved["own"] = serde_json::json!([{ "version": "1.4.0", "date": "", "notes": "", "prerelease": false, "url": "", "sha256": "" }]);
+    fs::write(&file, saved.to_string()).unwrap();
+    let m = Manager::new(&w.root.join("home"), Source::Folder(w.root.join("releases"))).with_running(|| Ok(false));
+    assert!(m.view().icarus.is_some());
 }

@@ -1,4 +1,3 @@
-# 1.4.0
+# 1.5.0
 
-- Added release notes for every mod and for the manager.
-- Going back now only offers published versions.
+- Added a "Get test versions" switch, for all mods or one at a time, to try new features and experimental mods early.

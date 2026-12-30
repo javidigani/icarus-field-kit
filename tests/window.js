@@ -88,8 +88,14 @@ async function openInChromium() {
   await page.waitForTimeout(1100);
   await button(page, "Check for updates").click(); await idle();
   assert.notEqual(await page.locator("#checked").innerText(), checked, "the time of the check moves on");
-  assert.match(await mod("Box Sorting").innerText(), /Update ready: 0\.2\.0/);
+  assert.match(await mod("Box Sorting").innerText(), /Update ready: 1\.2\.0/);
   await shot("1-first-open");
+
+  // Test versions and the experimental mod only show with the switch on.
+  const tests = page.locator("#bar .switch", { hasText: "Get test versions" });
+  assert.equal(await mod("Icon Bar").count(), 0);
+  await tests.click(); await idle();
+  assert.equal(await page.locator(".group", { hasText: "Experiments" }).locator(".mod").count(), 1);
 
   // Look at every simulation, then turn on the first mod from there.
   const sim = page.locator("#sim");
@@ -112,7 +118,7 @@ async function openInChromium() {
   await button(sim, "Turn on").click();
   await sim.getByText("On", { exact: true }).waitFor(); await idle();
   await button(sim, "Close").click();
-  assert.match(await mod("Minimap").innerText(), /0\.2\.0[\s\S]*Up to date/);
+  assert.match(await mod("Minimap").innerText(), /1\.2\.0[\s\S]*Up to date/);
 
   await button(mod("Box Sorting"), "Update").click();
   const notes = dialog.locator(".markdown");
@@ -131,21 +137,21 @@ async function openInChromium() {
   await shot("2-take-over");
   await button(dialog, "Update").click(); await idle();
   assert.equal(fs.readFileSync(path.join(mods, "IcarusVanillaPlus_BoxSorting/boxes_TEST.txt"), "utf8"), "made-up labels\n");
-  assert.match(await mod("Box Sorting").innerText(), /0\.2\.0/);
+  assert.match(await mod("Box Sorting").innerText(), /1\.2\.0/);
   assert(!fs.existsSync(path.join(mods, "IcarusDumpBox")), "the copy under the old name is gone");
 
   await mod("Minimap").locator(".switch").click(); await idle();
   assert(!fs.existsSync(path.join(mods, "IcarusVanillaPlus_Minimap/enabled.txt")));
 
   await button(mod("Cairn Atlas"), "Versions").click();
-  await dialog.locator(".row", { hasText: "0.1.0" }).getByRole("button", { name: "Install" }).click();
+  await dialog.locator(".row", { hasText: "1.1.0" }).getByRole("button", { name: "Install" }).click();
   await button(dialog, "Install").click(); await idle();
-  assert.match(await mod("Cairn Atlas").innerText(), /0\.1\.0[\s\S]*Staying here\. Update ready: 0\.2\.0/);
-  await page.locator("#bar .switch").click(); await idle();
+  assert.match(await mod("Cairn Atlas").innerText(), /1\.1\.0[\s\S]*Staying here\. Update ready: 1\.2\.0/);
+  await page.locator("#bar .switch", { hasText: "automatically" }).click(); await idle();
   await button(page, "Play Icarus").click(); await idle();
-  assert.match(await mod("Cairn Atlas").innerText(), /0\.1\.0/, "a mod they went back on is not updated by itself");
+  assert.match(await mod("Cairn Atlas").innerText(), /1\.1\.0/, "a mod they went back on is not updated by itself");
   await button(mod("Cairn Atlas"), "Versions").click();
-  await dialog.locator("select").selectOption("yes"); await idle();
+  await dialog.getByLabel("Updates for this mod").selectOption("yes"); await idle();
   await page.getByText("Updated Cairn Atlas.").waitFor();
   await button(dialog, "Close").click();
   await shot("3-after-updates");
@@ -153,18 +159,18 @@ async function openInChromium() {
   await button(mod("Box Sorting"), "Versions").click();
   await shot("4-versions");
   assert.equal(await dialog.getByText("on this PC").count(), 0);
-  await dialog.locator(".row", { hasText: "0.1.0" }).getByRole("button", { name: "Go back" }).click();
+  await dialog.locator(".row", { hasText: "1.1.0" }).getByRole("button", { name: "Go back" }).click();
   await shot("5-go-back");
   await button(dialog, "Go back").click(); await idle();
-  assert.match(await mod("Box Sorting").innerText(), /0\.1\.0[\s\S]*Staying here/);
+  assert.match(await mod("Box Sorting").innerText(), /1\.1\.0[\s\S]*Staying here/);
   await button(page, "Check for updates").click(); await idle();
-  assert.match(await mod("Box Sorting").innerText(), /0\.1\.0[\s\S]*Staying here/, "it stays after going back");
+  assert.match(await mod("Box Sorting").innerText(), /1\.1\.0[\s\S]*Staying here/, "it stays after going back");
   assert.equal(fs.readFileSync(path.join(mods, "IcarusVanillaPlus_BoxSorting/boxes_TEST.txt"), "utf8"), "made-up labels\n");
 
   await mod("Box Sorting").getByRole("button", { name: "Release notes" }).click();
   assert.equal(await dialog.locator("details").count(), 2);
   assert(await dialog.getByText("Another thing").first().isVisible());
-  await dialog.locator("summary", { hasText: "0.1.0" }).click();
+  await dialog.locator("summary", { hasText: "1.1.0" }).click();
   await shot("11-release-notes");
   await button(dialog, "Close").click();
   assert.equal(await page.locator("#own-notes").isVisible(), !!app); // the kit has the manager's release only for the real app
@@ -178,6 +184,25 @@ async function openInChromium() {
   await mod("Icon Bar").scrollIntoViewIfNeeded();
   assert.equal(await page.evaluate(() => { scrollTo(0, 9999); return scrollY; }), 0, "only the list scrolls, not the window");
   await shot("7-icon-bar");
+
+  // Off again: the test version makes way for the published one, and the experimental mod is off and gone.
+  await page.evaluate(() => { view.running = false; draw(); });
+  await mod("Network Graph").locator(".switch").click(); await idle();
+  assert.match(await mod("Network Graph").innerText(), /1\.3\.0 test 1[\s\S]*Test version/);
+  await shot("12-test-version");
+  await button(mod("Network Graph"), "Versions").click();
+  await dialog.locator(".row", { hasText: "1.3.0 test 1" }).getByText("test version").waitFor();
+  await shot("13-test-versions-of-a-mod");
+  await button(dialog, "Close").click();
+  await tests.click();
+  await dialog.getByText("Network Graph will go back").waitFor();
+  await shot("14-stop-test-versions");
+  await button(dialog, "Not now").click();
+  assert(await tests.locator("input").isChecked());
+  await tests.click(); await button(dialog, "Stop").click(); await idle();
+  assert.match(await mod("Network Graph").innerText(), /1\.2\.0[\s\S]*Up to date/);
+  assert.equal(await mod("Icon Bar").count(), 0);
+  assert(!fs.existsSync(path.join(mods, "IcarusVanillaPlus_ModBar/enabled.txt")));
 
   const latest = fs.readFileSync(path.join(__dirname, "../RELEASE_NOTES.md"), "utf8").replace(/^.*\n/, "");
   await page.evaluate(text => news(text), latest);

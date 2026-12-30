@@ -22,6 +22,7 @@ If you had the version from the zip, run the setup file and then delete the fold
 - Shows what each mod does in a simulation you can try before you turn it on. It works offline.
 - Turns single mods on and off. The first time you turn one on, it is installed. This also works while Icarus runs. Restart the game after making changes.
 - Updates mods by itself or by hand, for all mods or per mod. By itself means whenever the manager opens, checks for updates or starts the game, while Icarus is closed. Copies you installed by hand are updated too, and kept as a backup.
+- Offers test versions to players who switch on **Get test versions**, for everything or per mod. Switched off again, a mod goes back to its published version, with the saved files from before the test.
 - Goes back to an earlier published version. Your saved files stay.
 - Shows the release notes of each mod and of the manager.
 
@@ -39,7 +40,8 @@ The mods had other folder names before. A copy under an old name moves to a back
 
 ## What a mod's release needs
 
-- A tag such as `v0.1.0`. Drafts are ignored, and pre-releases are not shown.
+- A tag such as `v1.2.0`. Drafts are ignored. A version such as `v1.3.0-test.1`, or any pre-release, only shows for players who get test versions.
+- An experimental mod stays at major version 0, such as `v0.1.0`. It sits under "Experiments", also only for those players. With `v1.0.0` it becomes a standard mod and moves to its own group.
 - Release notes with a `## Changes` section. The app shows only that section, or without one everything except `## Install`, `## Status` and `## SHA-256`.
 - One zip whose name starts with the mod's folder name. It holds that folder, and may have files such as `LICENSE` beside it.
 
@@ -49,6 +51,8 @@ GitHub adds the SHA-256 checksum itself. A download that doesn't match it is not
 
 1. Raise `version` in `Cargo.toml`, replace the text in `RELEASE_NOTES.md`, and merge that to main. The app shows those notes once after the update, so sum up what players notice in one to three short points, not change by change. Leave out checksums, install steps and test results. Versions are major.minor.revision: major when something players have stops working, minor for new features, revision for fixes only.
 2. On GitHub, open **Actions > Release** and press **Run workflow**. It builds the installer and the zip, checks both and publishes them right away. Copies that are already out there update themselves the next time they open. They do that from the zip, installed ones too, so a release always needs both files.
+
+To let testers try a version first, press **Run workflow** with **Test version** ticked, on any branch. It publishes a pre-release such as `1.5.0-test.1`, which only copies with **Get test versions** on update to.
 
 Players' copies can only see releases while this repo is public.
 

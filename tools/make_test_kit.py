@@ -2,7 +2,7 @@
 
 python3 tools/make_test_kit.py <folder with the mod repos> <UE4SS_v4.0.0.zip> <output folder> [<newer app.exe> <its version>]
 
-Releases 0.1.0 and 0.2.0 both hold the real mod, from the repo's vanilla-plus-names branch, or from
+Releases 1.1.0 and 1.2.0 both hold the real mod, from the repo's vanilla-plus-names branch, or from
 main once that is merged.
 With a newer app, the kit also has a pretend release of the manager, to try how it updates itself. The version numbers are made up and nothing is published.
 """
@@ -72,7 +72,9 @@ def main():
     for name, folder in MODS.items():
         listed = []
         branch = "origin/vanilla-plus-names" if has(repos / name, "origin/vanilla-plus-names") else "origin/main"
-        for version in ("0.2.0", "0.1.0"):
+        # The icon bar stands in for an experimental mod, and the network graph has a test version.
+        versions = ("0.2.0", "0.1.0") if name.endswith("mod-bar") else ("1.3.0-test.1", "1.2.0", "1.1.0") if name.endswith("network-graph") else ("1.2.0", "1.1.0")
+        for version in versions:
             data, file = branch_zip(repos / name, branch, folder), f"{folder}-v{version}.zip"
             (releases / file).write_bytes(data)
             listed.append({"tag_name": f"v{version}", "published_at": "2026-12-29T00:00:00Z", "body": NOTES,
