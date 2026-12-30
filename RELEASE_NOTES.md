@@ -1,3 +1,3 @@
-# 1.3.1
+# 1.3.2
 
-- Updated the keys and simulations: all mods with a key now open from one menu on F2.
+- Updated the simulations of the Upkeep Board and the Icon Bar to match their mods.

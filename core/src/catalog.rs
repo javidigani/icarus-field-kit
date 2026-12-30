@@ -62,7 +62,7 @@ pub const MODS: &[ModInfo] = &[
         simulation: include_str!("../../sims/IcarusVanillaPlus_CairnAtlas.html") },
     ModInfo { folder: "IcarusVanillaPlus_UpkeepBoard", old_folder: "IcarusUpkeepBoard",
         repo: "icarus-vanilla-plus-upkeep-board", name: "Upkeep Board", key: "F2",
-        about: "Hungry animals, empty troughs, ripe crops and stopped drills near you.", server: false,
+        about: "Tames that need care, stopped machines, low fuel and worn things, with where to find them.", server: false,
         simulation: include_str!("../../sims/IcarusVanillaPlus_UpkeepBoard.html") },
     ModInfo { folder: "IcarusVanillaPlus_NetworkGraph", old_folder: "IcarusNetworkGraph",
         repo: "icarus-vanilla-plus-network-graph", name: "Network Graph", key: "F2",
