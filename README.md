@@ -46,8 +46,7 @@ GitHub adds the SHA-256 checksum itself. A download that doesn't match it is not
 ## Releasing the manager
 
 1. Raise `version` in `Cargo.toml`, replace the text in `RELEASE_NOTES.md`, and merge that to main. The app shows those notes once after the update, so sum up what players notice in one to three short points, not change by change. Leave out checksums, install steps and test results. Versions are major.minor.revision: major when something players have stops working, minor for new features, revision for fixes only.
-2. On GitHub, open **Actions > Release** and press **Run workflow**. It builds the installer and the zip and makes a draft release. Copies update themselves from the zip, installed ones too, so a release always needs both.
-3. Open the draft under **Releases** and publish it. Copies that are already out there update themselves the next time they open.
+2. On GitHub, open **Actions > Release** and press **Run workflow**. It builds the installer and the zip, checks both and publishes them right away. Copies that are already out there update themselves the next time they open. They do that from the zip, installed ones too, so a release always needs both files.
 
 Players' copies can only see releases while this repo is public.
 
