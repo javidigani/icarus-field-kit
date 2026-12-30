@@ -1,5 +1,5 @@
-# Run it from the Actions tab. It builds the version in Cargo.toml and makes a draft release, which
-# players and the app's own updates don't see until someone publishes it.
+# Run it from the Actions tab. It builds the version in Cargo.toml, checks the files and publishes
+# them. Players' copies update themselves to it the next time they open.
 name: Release
 on:
   workflow_dispatch:
@@ -12,17 +12,26 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - name: Check the version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          number='(0|[1-9][0-9]*)'
+          [[ "$version" =~ ^$number\.$number\.$number$ ]] || { echo "The version must look like 1.0.0"; exit 1; }
+          newest=$(gh release list --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName' | sed 's/^v//' | sort -V | tail -1)
+          IFS=. read -r major minor revision <<< "$newest"
+          next="$((major + 1)).0.0 $major.$((minor + 1)).0 $major.$minor.$((revision + 1))"
+          [[ " $next " == *" $version "* ]] || { echo "The newest release is $newest, so the next one is one of: $next"; exit 1; }
+          echo "version=$version" >> "$GITHUB_ENV"
       - name: Test
         run: cargo test -p manager-core
       - name: Build
         run: npx -y @tauri-apps/cli@2 build --bundles nsis
-      - name: Make the draft release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Pack the files
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           mkdir out
           cp "target/release/Icarus Vanilla+ Mod Manager.exe" out/
           cp LICENSE ui/fonts/*-LICENSE.txt ui/lib/*-LICENSE.txt out/
@@ -31,6 +40,28 @@ jobs:
           (cd out && 7z a -tzip "../IcarusVanillaPlus-v$version.zip" .)
           # The app shows the same notes after an update.
           tail -n +2 RELEASE_NOTES.md > notes.md
-          gh release create "v$version" IcarusVanillaPlus-Setup.exe "IcarusVanillaPlus-v$version.zip" --draft --target "$GITHUB_SHA" \
-            --title "Icarus Vanilla+ Mod Manager $version" \
-            --notes-file notes.md
+      - name: Check the files
+        shell: pwsh
+        run: |
+          # The app updates itself from the zip, which must hold one program.
+          Expand-Archive "IcarusVanillaPlus-v$env:version.zip" unpacked
+          $programs = @(Get-ChildItem unpacked -Recurse -Filter *.exe)
+          if ($programs.Count -ne 1) { throw "The zip holds $($programs.Count) programs" }
+          $run = Start-Process ./IcarusVanillaPlus-Setup.exe "/S" -PassThru -Wait
+          if ($run.ExitCode -ne 0) { throw "The setup file failed" }
+          $installed = Get-Item "$env:LOCALAPPDATA\Icarus Vanilla+ Mod Manager\Icarus Vanilla+ Mod Manager.exe"
+          foreach ($exe in $programs[0], $installed) {
+            $found = $exe.VersionInfo.ProductVersion
+            if ($found -ne $env:version) { throw "$exe is version $found, not $env:version" }
+          }
+      - name: Publish the release
+        run: |
+          tag="v$version"
+          # A draft that an earlier run left behind.
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$tag\") | .id"); do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+          done
+          # A draft until both files are up, so that nobody updates to half a release.
+          gh release create "$tag" IcarusVanillaPlus-Setup.exe "IcarusVanillaPlus-$tag.zip" --draft --target "$GITHUB_SHA" \
+            --title "Icarus Vanilla+ Mod Manager $version" --notes-file notes.md
+          gh release edit "$tag" --draft=false --latest
