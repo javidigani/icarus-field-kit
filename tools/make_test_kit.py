@@ -22,11 +22,13 @@ MODS = {
 OLD_BOX = ("953e2dd37ce3ab0382fb8d6fb0e3a860b18c3043", "IcarusDumpBox")
 
 # Made-up release notes, with the Markdown that real ones use.
-NOTES = """A pretend release for **labels** &amp; lists.
+NOTES = """A pretend release of the kit.
 
-## What changed
+## Changes
 
-- One thing
+### Fixed
+
+- One thing for **labels** &amp; lists
 - Another thing, see the [README](https://github.com/javidigani/icarus-vanilla-plus-mod-manager#readme)
 
 Extract it into `Mods\\`.<!-- not shown --><img src="x" onerror="alert(1)">
@@ -38,6 +40,14 @@ Extract it into `Mods\\`.<!-- not shown --><img src="x" onerror="alert(1)">
 ```
 0123  a.zip
 ```
+
+## Install
+
+By hand.
+
+## SHA-256
+
+ffff
 """
 
 

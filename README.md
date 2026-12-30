@@ -22,7 +22,8 @@ If you had the version from the zip, run the setup file and then delete the fold
 - Shows what each mod does in a simulation you can try before you turn it on. It works offline.
 - Turns single mods on and off. The first time you turn one on, it is installed. This also works while Icarus runs. Restart the game after making changes.
 - Updates mods by itself or by hand, for all mods or per mod. By itself means whenever the manager opens, checks for updates or starts the game, while Icarus is closed. Copies you installed by hand are updated too, and kept as a backup.
-- Goes back to an earlier version, with the saved files from then or the ones you have now.
+- Goes back to an earlier published version. Your saved files stay.
+- Shows the release notes of each mod and of the manager.
 
 It updates mods and changes versions only while Icarus is closed. It only changes our mods' folders, their saved files and their lines in `mods.txt`. It leaves other mods and an existing UE4SS alone.
 
@@ -31,14 +32,15 @@ It updates mods and changes versions only while Icarus is closed. It only change
 | Path | What it is |
 | --- | --- |
 | `ue4ss\Mods\<Mod>\mod-manager.json` | The installed version and the files that came with it |
-| `ue4ss\IcarusVanillaPlus\backups` | Copies from before each change: the last 5 per mod, and every copy that was installed by hand |
+| `ue4ss\IcarusVanillaPlus\backups` | Copies from before each change: the last 5 per mod, and every copy that was installed by hand. They are for getting files back by hand; the app doesn't offer them |
 | `%LOCALAPPDATA%\io.github.javidigani.icarus-vanilla-plus-mod-manager` | The manager's own settings |
 
 The mods had other folder names before. A copy under an old name moves to a backup when it is updated, and its saved files get the new name.
 
 ## What a mod's release needs
 
-- A tag such as `v0.1.0`. Drafts are ignored, and pre-releases are only installed when picked.
+- A tag such as `v0.1.0`. Drafts are ignored, and pre-releases are not shown.
+- Release notes with a `## Changes` section. The app shows only that section, or without one everything except `## Install`, `## Status` and `## SHA-256`.
 - One zip whose name starts with the mod's folder name. It holds that folder, and may have files such as `LICENSE` beside it.
 
 GitHub adds the SHA-256 checksum itself. A download that doesn't match it is not installed. The list of mods is in `core/src/catalog.rs`.

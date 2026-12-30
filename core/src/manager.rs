@@ -1,7 +1,7 @@
 //! What the window shows and does.
 use crate::{
     catalog::{self, ModInfo},
-    game, own, install::{self, now, Backup, Data, Place},
+    game, own, install::{self, now, Place},
     releases::{version, Release, Source},
     switch, why, Result,
 };
@@ -24,6 +24,8 @@ struct Saved {
     auto: bool,
     mods: BTreeMap<String, Choice>,
     checked: BTreeMap<String, Checked>,
+    /// The manager's own releases.
+    own: Vec<Release>,
     /// When GitHub last answered for every mod.
     checked_at: u64,
 }
@@ -54,6 +56,7 @@ pub struct View {
     /// The manager's newest version, if the last check found out. None: not checked, or it failed.
     pub own_newest: Option<String>,
     pub own_update: bool,
+    pub own_releases: Vec<Release>,
     pub groups: &'static [catalog::Group],
     pub ue4ss: bool,
     pub ue4ss_version: &'static str,
@@ -78,7 +81,6 @@ pub struct ModView {
     pub auto: Option<bool>,
     pub held: bool,
     pub releases: Vec<Release>,
-    pub backups: Vec<Backup>,
 }
 
 pub struct Manager {
@@ -192,6 +194,7 @@ impl Manager {
             own_version: OWN_VERSION,
             own_update: self.own_newest.as_deref().is_some_and(|new| version(new) > version(OWN_VERSION)),
             own_newest: self.own_newest.clone(),
+            own_releases: self.saved.own.clone(),
             groups: catalog::GROUPS,
             ue4ss: place.is_some(),
             ue4ss_version: UE4SS_VERSION,
@@ -226,7 +229,6 @@ impl Manager {
             auto: choice.auto,
             held: choice.held,
             releases: checked.releases,
-            backups: place.map(|p| p.backups(info)).unwrap_or_default(),
         }
     }
 
@@ -240,7 +242,8 @@ impl Manager {
             self.saved.checked.insert(info.folder.into(), Checked { releases });
         }
         let own = self.source.list(catalog::OWN_REPO, catalog::OWN_ZIP).map_err(failed)?;
-        self.own_newest = Some(own.into_iter().find(|r| !r.prerelease).map_or(OWN_VERSION.into(), |r| r.version));
+        self.own_newest = Some(own.iter().find(|r| !r.prerelease).map_or(OWN_VERSION.into(), |r| r.version.clone()));
+        self.saved.own = own;
         self.saved.checked_at = now();
         self.save()
     }
@@ -265,13 +268,6 @@ impl Manager {
         place.install(info, &release.version, &zip)?;
         let older = newest.is_some_and(|n| version(&n.version) > version(&release.version));
         self.saved.mods.entry(folder.into()).or_default().held = older;
-        self.save()
-    }
-
-    pub fn go_back(&mut self, folder: &str, id: &str, data: Data) -> Result<()> {
-        let (place, info) = self.to_change(folder)?;
-        place.go_back(info, id, data)?;
-        self.saved.mods.entry(folder.into()).or_default().held = true;
         self.save()
     }
 
