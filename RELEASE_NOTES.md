@@ -1,3 +1,4 @@
-# 1.5.0
+# 1.5.1
 
-- Added a "Get test versions" switch, for all mods or one at a time, to try new features and experimental mods early.
+- Test versions are now only installed when you pick one. Automatic updates skip them.
+- Automatic updates now also move mods on from a test or older version once a newer release is out.

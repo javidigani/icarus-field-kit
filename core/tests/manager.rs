@@ -289,17 +289,17 @@ fn updates_itself() {
     fs::write(&exe, "old").unwrap();
     fs::write(&dll, "old dll").unwrap();
     let m = w.manager();
-    assert_eq!(m.update_self(&exe), Ok(None), "no release");
+    assert_eq!(m.update_self(&exe, None), Ok(None), "no release");
     own_release(&w, "v0.0.1", zip(&[("App.exe", "older")]));
-    assert_eq!(m.update_self(&exe), Ok(None), "never goes to an older version by itself");
+    assert_eq!(m.update_self(&exe, None), Ok(None), "never goes to an older version by itself");
     for bad in [zip(&[("readme.txt", "x")]), zip(&[("a.exe", "1"), ("b.exe", "2")]), b"no zip".to_vec()] {
         own_release(&w, "v99.0.0", bad);
-        assert!(m.update_self(&exe).is_err());
+        assert!(m.update_self(&exe, None).is_err());
         assert_eq!(fs::read_to_string(&exe).unwrap(), "old");
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 2, "nothing left over");
     }
     own_release(&w, "v99.0.0", zip(&[("App.exe", "new"), ("WebView2Loader.dll", "new dll"), ("LICENSE", "x")]));
-    assert_eq!(m.update_self(&exe), Ok(Some("99.0.0".into())));
+    assert_eq!(m.update_self(&exe, None), Ok(Some("99.0.0".into())));
     assert_eq!(fs::read_to_string(&exe).unwrap(), "new");
     assert_eq!(fs::read_to_string(&dll).unwrap(), "new dll");
     assert!(manager_core::own::clean_up(&exe));
@@ -474,7 +474,7 @@ fn the_release_notes_are_for_this_version_and_short() {
 }
 
 #[test]
-fn test_versions_come_and_go_with_the_switch() {
+fn the_switch_only_shows_test_versions() {
     let mut w = World::new();
     w.release("v1.2.0");
     for n in 1..=7 { w.release(&format!("v1.3.0-test.{n}")); }
@@ -494,30 +494,65 @@ fn test_versions_come_and_go_with_the_switch() {
         w.write(&labels, &format!("test {n}"));
     }
     let v = the_box(&m);
-    assert!(v.testing && !v.update && !v.leaving && v.version.as_deref() == Some("1.3.0-test.7"));
+    assert!(v.testing && !v.update && v.version.as_deref() == Some("1.3.0-test.7"));
 
-    // Off: back to the published version, also when updates are by hand, with the files from before.
-    m.set_auto_all(false).unwrap();
-    m = m.with_running(|| Ok(true));
-    m.call("set_tests", &serde_json::json!({ "folder": BOX, "tests": false })).unwrap();
-    assert!(the_box(&m).leaving && the_box(&m).due, "waits until Icarus is closed");
-    m = m.with_running(|| Ok(false));
-    let v = m.call("look_again", &serde_json::json!({})).unwrap();
-    assert_eq!(v["note"], "Updated Box Sorting. If you play on a dedicated server, update Box Sorting there too.");
+    // Hidden again: nothing moves, and the installed one is still listed.
+    let v = m.call("set_tests", &serde_json::json!({ "folder": BOX, "tests": false })).unwrap();
+    assert!(v["note"].is_null());
+    let v = the_box(&m);
+    assert!(v.testing && !v.update && !v.due && v.version.as_deref() == Some("1.3.0-test.7"));
+    assert_eq!(v.releases.iter().map(|r| r.version.as_str()).collect::<Vec<_>>(), ["1.3.0-test.7", "1.2.0"]);
+
+    // Going back by hand restores the files from before.
+    m.install(BOX, Some("1.2.0")).unwrap();
     assert_eq!((w.read(&main), w.read(&labels)), ("code v1.2.0".into(), "before".into()));
-    assert!(!the_box(&m).leaving && !the_box(&m).held && !the_box(&m).due);
+    assert!(!the_box(&m).held && !the_box(&m).due);
+}
 
-    // On to the published version: what was saved during the test stays.
+#[test]
+fn automatic_updates_skip_test_versions_and_replace_them_with_newer_releases() {
+    let mut w = World::new();
+    for v in ["v1.1.0", "v1.2.0", "v1.3.0-test.1"] { w.release(v); }
+    let mut m = w.manager();
+    let main = format!("{BOX}/Scripts/main.lua");
+    m.set_auto_all(true).unwrap();
     m.set_tests_all(true).unwrap();
-    m.set_tests(BOX, None).unwrap();
-    m.install(BOX, None).unwrap();
-    w.write(&labels, "during");
-    w.release("v1.3.0");
+    m.set_on(BOX, true).unwrap();
+    let v = the_box(&m);
+    assert_eq!((v.version.as_deref(), v.newest.as_deref(), v.test_ready.as_deref()), (Some("1.2.0"), Some("1.2.0"), Some("1.3.0-test.1")));
+    assert!(!v.update && m.auto_update().0.is_empty());
+
+    // Picked by hand. Newer test versions don't replace it, the published version does.
+    m.install(BOX, Some("1.3.0-test.1")).unwrap();
+    w.write(&format!("{BOX}_boxes_A.txt"), "during");
+    w.release("v1.3.0-test.2");
     m.check().unwrap();
+    assert!(m.auto_update().0.is_empty() && the_box(&m).test_ready.as_deref() == Some("1.3.0-test.2"));
+    w.release("v1.3.0");
+    m.set_auto_all(false).unwrap();
+    m.check().unwrap();
+    assert!(the_box(&m).update && m.auto_update().0.is_empty(), "by hand stays by hand");
+    m.set_auto_all(true).unwrap();
     m.set_tests_all(false).unwrap();
-    assert!(the_box(&m).update && !the_box(&m).leaving);
-    m.install(BOX, None).unwrap();
-    assert_eq!((w.read(&main), w.read(&labels)), ("code v1.3.0".into(), "during".into()));
+    assert_eq!(m.auto_update().0, ["Box Sorting"]);
+    assert_eq!((w.read(&main), w.read(&format!("{BOX}_boxes_A.txt"))), ("code v1.3.0".into(), "during".into()));
+    assert_eq!(the_box(&m).test_ready, None);
+
+    // Back on an older release, or on a test version of one: it stays until something newer than 1.3.0 is out.
+    m.set_tests_all(true).unwrap();
+    for older in ["1.3.0-test.2", "1.1.0"] {
+        m.install(BOX, Some(older)).unwrap();
+        m.check().unwrap();
+        assert!(the_box(&m).held && the_box(&m).update && m.auto_update().0.is_empty());
+    }
+    w.release("v1.4.0-test.1");
+    m.check().unwrap();
+    assert!(m.auto_update().0.is_empty());
+    w.release("v1.3.1");
+    m.check().unwrap();
+    assert!(!the_box(&m).held);
+    assert_eq!(m.auto_update().0, ["Box Sorting"]);
+    assert_eq!(w.read(&main), "code v1.3.1");
 }
 
 #[test]
@@ -532,6 +567,15 @@ fn experimental_mods_only_show_with_test_versions() {
     assert_eq!(group(&m), Some("Experiments"));
     m.set_on(BOX, true).unwrap();
     assert!(the_box(&m).on && the_box(&m).experimental);
+    // Experimental versions are test versions too, so they only update by hand.
+    w.release("v0.2.0");
+    w.release("v0.3.0-test.1");
+    m.set_auto_all(true).unwrap();
+    m.check().unwrap();
+    let v = the_box(&m);
+    assert_eq!((v.update, v.due, v.newest.as_deref(), v.test_ready.as_deref()), (true, false, Some("0.2.0"), Some("0.3.0-test.1")));
+    m.install(BOX, None).unwrap();
+    assert_eq!(the_box(&m).version.as_deref(), Some("0.2.0"));
     m.set_tests_all(false).unwrap();
     assert!(!shown(&m) && !switch::is_on(&w.mods(), BOX) && w.mods().join(BOX).exists());
     // 1.0.0 makes it one of the standard mods, for everyone.
@@ -539,7 +583,7 @@ fn experimental_mods_only_show_with_test_versions() {
     m.check().unwrap();
     assert_eq!(group(&m), Some("Find your things"));
     let v = the_box(&m);
-    assert!(v.update && !v.leaving && !v.on);
+    assert!(v.due && !v.on);
 }
 
 #[test]
@@ -549,10 +593,34 @@ fn the_manager_gets_its_own_test_versions() {
     fs::write(&exe, "old").unwrap();
     own_release(&w, "v99.0.0-test.1", zip(&[("App.exe", "test")]));
     let mut m = w.manager();
-    assert_eq!((m.update_self(&exe), m.view().own_update), (Ok(None), false));
+    m.check().unwrap();
+    assert!(m.view().own_test.is_none() && m.update_self(&exe, Some("99.0.0-test.1")).is_err());
     m.set_tests_all(true).unwrap();
-    assert!(m.view().own_update);
-    assert_eq!(m.update_self(&exe), Ok(Some("99.0.0-test.1".into())));
+    let v = m.view();
+    assert_eq!((v.own_update, v.own_test.as_deref()), (false, Some("99.0.0-test.1")));
+    assert_eq!(m.update_self(&exe, None), Ok(None), "not by itself");
+    assert_eq!(m.update_self(&exe, Some("99.0.0-test.1")), Ok(Some("99.0.0-test.1".into())));
+    assert_eq!(fs::read_to_string(&exe).unwrap(), "test");
+}
+
+/// 1.5.0 only kept that the player went back, not from what.
+#[test]
+fn a_mod_held_by_an_earlier_version_moves_on_too() {
+    let mut w = World::new();
+    w.release("v1.1.0");
+    w.release("v1.2.0");
+    let mut m = w.manager();
+    m.set_auto_all(true).unwrap();
+    m.install(BOX, Some("1.1.0")).unwrap();
+    let file = w.root.join("home/settings.json");
+    let mut saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    saved["mods"][BOX].as_object_mut().unwrap().remove("passed").unwrap();
+    fs::write(&file, saved.to_string()).unwrap();
+    let mut m = Manager::new(&w.root.join("home"), Source::Folder(w.root.join("releases"))).with_running(|| Ok(false));
+    assert!(m.auto_update().0.is_empty());
+    w.release("v1.3.0");
+    m.check().unwrap();
+    assert_eq!(m.auto_update().0, ["Box Sorting"]);
 }
 
 /// Settings from 1.4.0, with releases it had looked up.

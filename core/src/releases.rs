@@ -11,7 +11,7 @@ pub struct Release {
     pub version: String,
     pub date: String,
     pub notes: String,
-    /// Only for players who get test versions.
+    /// Only for players who show test versions.
     pub prerelease: bool,
     pub url: String,
     pub sha256: String,

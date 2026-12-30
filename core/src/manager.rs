@@ -22,7 +22,8 @@ struct Saved {
     /// The version whose welcome or release notes the player has closed.
     seen: Option<String>,
     auto: bool,
-    /// Get test versions of the mods and the manager, and the experimental mods.
+    /// Show test versions of the mods and the manager, and the experimental mods. They are only ever
+    /// installed when the player picks one.
     tests: bool,
     mods: BTreeMap<String, Choice>,
     checked: BTreeMap<String, Checked>,
@@ -39,8 +40,10 @@ struct Choice {
     auto: Option<bool>,
     /// Test versions of this mod. None follows the setting for all mods.
     tests: Option<bool>,
-    /// The player went back to an older version, so it is not updated by itself.
+    /// The player went back to an older version, so it is not updated by itself until a release
+    /// comes out that is newer than `passed`, the newest one at that time.
     held: bool,
+    passed: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -63,6 +66,10 @@ pub struct View {
     /// The manager's newest version, if the last check found out. None: not checked, or it failed.
     pub own_newest: Option<String>,
     pub own_update: bool,
+    /// A test version of the manager that is newer than this one and the published one.
+    pub own_test: Option<String>,
+    /// While this is a test version: the published one to go back to.
+    pub own_back: Option<String>,
     pub own_releases: Vec<Release>,
     pub groups: Vec<GroupView>,
     pub ue4ss: bool,
@@ -84,9 +91,8 @@ pub struct ModView {
     pub on: bool,
     pub newest: Option<String>,
     pub update: bool,
-    /// It is a test version, and the player doesn't get those any more: the newest published one
-    /// replaces it.
-    pub leaving: bool,
+    /// A test version that is newer than both the installed and the published one.
+    pub test_ready: Option<String>,
     /// The installed version is one for testers.
     pub testing: bool,
     /// Not one of the standard mods yet: it has no version 1.0.0 or later.
@@ -96,7 +102,7 @@ pub struct ModView {
     pub auto: Option<bool>,
     pub tests: Option<bool>,
     pub held: bool,
-    /// The ones on offer: published, and test versions if the player gets those.
+    /// The ones on offer: published, the installed one, and test versions if the player wants to see those.
     pub releases: Vec<Release>,
 }
 
@@ -109,7 +115,7 @@ pub struct Manager {
     is_new: bool,
 }
 
-const EXPERIMENTS: (&str, &str) = ("Experiments", "New mods we are still trying out. They only show here while you get test versions.");
+const EXPERIMENTS: (&str, &str) = ("Experiments", "New mods we are still trying out. They only show together with test versions, and only update when you press Update.");
 
 fn testing(v: &str) -> bool { version(v).is_some_and(|v| is_test(&v)) }
 
@@ -117,10 +123,15 @@ fn on_offer(releases: &[Release], tests: bool) -> impl Iterator<Item = &Release>
     releases.iter().filter(move |r| tests || !r.prerelease)
 }
 
-/// Whether to go from one version to another by itself. Down only to leave a test version.
-fn leaves(have: &str, newest: &str, tests: bool) -> bool {
-    !tests && testing(have) && !testing(newest) && version(newest) < version(have)
+/// The version to install or update to: the newest published one. Only a mod that has none, such as an
+/// experimental one, offers a test version here, and preferably one like 0.2.0 over 0.3.0-test.1.
+fn newest<'a>(releases: &[&'a Release]) -> Option<&'a Release> {
+    releases.iter().find(|r| !r.prerelease)
+        .or_else(|| releases.iter().find(|r| !r.version.contains('-')))
+        .or(releases.first()).copied()
 }
+
+fn newer(a: &str, b: &str) -> bool { version(a) > version(b) }
 
 /// This version's release notes, without the heading that names the version.
 fn notes() -> &'static str {
@@ -136,6 +147,10 @@ impl Manager {
         let mut me = Self { file, source, saved, running: game::running, own_checked: false, is_new: false };
         // Versions before 1.2.0 didn't keep `seen`, but those players know the manager already.
         me.is_new = me.saved.seen.is_none() && me.saved.icarus.is_none();
+        // Versions before 1.5.1 didn't keep `passed`.
+        for (folder, choice) in me.saved.mods.iter_mut().filter(|(_, c)| c.held && c.passed.is_none()) {
+            choice.passed = me.saved.checked.get(folder).and_then(|c| on_offer(&c.releases, false).next()).map(|r| r.version.clone());
+        }
         // The player may have moved the game since. Then it is searched and confirmed again.
         if !me.saved.icarus.as_deref().is_some_and(game::is_icarus) { me.saved.icarus = None; }
         me
@@ -180,25 +195,24 @@ impl Manager {
         self.save()
     }
 
-    /// Replaces the manager with its newest release, if there is a newer one. `exe` is the running
-    /// program. Returns the new version, which runs once the program is started again.
-    pub fn update_self(&self, exe: &Path) -> Result<Option<String>> {
+    /// Replaces the manager with its newest published release, if that is newer, or with the version
+    /// that the player picked. `exe` is the running program. Returns the new version, which runs once the program is started again.
+    pub fn update_self(&self, exe: &Path, wanted: Option<&str>) -> Result<Option<String>> {
         // No answer from GitHub is not worth a warning here: checking the mods will tell.
         let Ok(releases) = self.source.list(catalog::OWN_REPO, catalog::OWN_ZIP) else { return Ok(None) };
-        let Some(newest) = on_offer(&releases, self.saved.tests).next() else { return Ok(None) };
-        if !self.own_moves_to(&newest.version) { return Ok(None); }
-        let zip = self.source.download(&newest.url, &newest.sha256)?;
+        let release = match wanted {
+            Some(v) => Some(on_offer(&releases, self.saved.tests).find(|r| r.version == v).ok_or("That version can't be found any more.")?),
+            None => on_offer(&releases, false).next().filter(|r| newer(&r.version, OWN_VERSION)),
+        };
+        let Some(release) = release else { return Ok(None) };
+        let zip = self.source.download(&release.url, &release.sha256)?;
         own::replace(exe, &zip)?;
-        Ok(Some(newest.version.clone()))
+        Ok(Some(release.version.clone()))
     }
 
-    fn own_moves_to(&self, newest: &str) -> bool {
-        version(newest) > version(OWN_VERSION) || leaves(OWN_VERSION, newest, self.saved.tests)
-    }
-
-    /// The manager's newest version. None: the last check didn't find out.
+    /// The manager's newest published version. None: the last check didn't find out.
     fn own_newest(&self) -> Option<String> {
-        self.own_checked.then(|| on_offer(&self.saved.own, self.saved.tests).next().map_or(OWN_VERSION.into(), |r| r.version.clone()))
+        self.own_checked.then(|| on_offer(&self.saved.own, false).next().map_or(OWN_VERSION.into(), |r| r.version.clone()))
     }
 
     fn win64(&self) -> Result<PathBuf> {
@@ -226,6 +240,7 @@ impl Manager {
     pub fn view(&self) -> View {
         let place = self.place().ok();
         let own_newest = self.own_newest();
+        let published = on_offer(&self.saved.own, false).next().map(|r| r.version.clone());
         let mods: Vec<ModView> = catalog::MODS.iter().map(|m| self.view_mod(m, place.as_ref()))
             .filter(|m| self.saved.tests || !m.experimental).collect();
         let pick = |folders: &[&'static str], experimental| folders.iter().copied()
@@ -241,9 +256,12 @@ impl Manager {
             news: (!self.is_new && self.saved.seen.as_deref().and_then(version) < version(OWN_VERSION)).then(notes),
             found: if self.saved.icarus.is_none() { self.search() } else { Vec::new() },
             own_version: OWN_VERSION,
-            own_update: own_newest.as_deref().is_some_and(|new| self.own_moves_to(new)),
+            own_update: own_newest.as_deref().is_some_and(|new| newer(new, OWN_VERSION)),
+            own_test: self.saved.own.iter().find(|r| self.saved.tests && r.prerelease).map(|r| r.version.clone())
+                .filter(|v| newer(v, OWN_VERSION) && published.as_deref().is_none_or(|p| newer(v, p))),
+            own_back: published.filter(|p| testing(OWN_VERSION) && newer(OWN_VERSION, p)),
             own_newest,
-            own_releases: on_offer(&self.saved.own, self.saved.tests).cloned().collect(),
+            own_releases: self.saved.own.iter().filter(|r| self.saved.tests || !r.prerelease || r.version == OWN_VERSION).cloned().collect(),
             groups,
             ue4ss: place.is_some(),
             ue4ss_version: UE4SS_VERSION,
@@ -264,28 +282,32 @@ impl Manager {
         let marker = place.zip(folder).and_then(|(p, f)| p.marker(f));
         let experimental = !checked.releases.is_empty() && checked.releases.iter().all(|r| r.version.starts_with("0."));
         let tests = self.tests(info.folder);
-        let releases: Vec<Release> = on_offer(&checked.releases, tests).cloned().collect();
-        let newest = releases.first().map(|r| r.version.clone());
         let current = marker.map(|m| m.version);
+        let releases: Vec<&Release> = checked.releases.iter()
+            .filter(|r| tests || !r.prerelease || there && current.as_deref() == Some(&r.version)).collect();
+        let best = newest(&releases);
+        let newest = best.map(|r| r.version.clone());
         let update = there && match (&current, &newest) {
-            (Some(have), Some(new)) => version(new) > version(have),
+            (Some(have), Some(new)) => newer(new, have),
             (None, Some(_)) => true,
             _ => false,
         };
-        let leaving = there && current.as_deref().zip(newest.as_deref()).is_some_and(|(have, new)| leaves(have, new, tests));
+        let held = choice.held && !choice.passed.as_deref().zip(newest.as_deref()).is_some_and(|(passed, new)| newer(new, passed));
+        let test_ready = releases.iter().find(|r| r.prerelease).map(|r| r.version.clone())
+            .filter(|v| there && [&current, &newest].into_iter().flatten().all(|other| newer(v, other)));
         ModView {
             info: info.clone(),
             state: if !there { "none" } else if current.is_some() { "managed" } else { "hand" },
             testing: there && current.as_deref().is_some_and(testing),
             version: current.filter(|_| there),
             on: place.zip(folder).is_some_and(|(p, f)| switch::is_on(&p.mods(), f)),
-            // Turning test versions off asks for the published one, also when updates are by hand.
-            due: leaving || update && !choice.held && choice.auto.unwrap_or(self.saved.auto),
-            newest, update, leaving, experimental,
+            // A test version is only installed when the player asks for it.
+            due: update && !held && best.is_some_and(|r| !r.prerelease) && choice.auto.unwrap_or(self.saved.auto),
+            newest, update, test_ready, experimental,
             auto: choice.auto,
             tests: choice.tests,
-            held: choice.held,
-            releases,
+            held,
+            releases: releases.into_iter().cloned().collect(),
         }
     }
 
@@ -305,7 +327,7 @@ impl Manager {
         self.save()
     }
 
-    /// Installs a version, or updates to it. None: the newest.
+    /// Installs a version, or updates to it. None: the newest published one.
     pub fn install(&mut self, folder: &str, wanted: Option<&str>) -> Result<()> {
         self.to_change(folder)?;
         self.fetch(folder, wanted, true)
@@ -316,7 +338,7 @@ impl Manager {
         let place = self.place()?;
         let checked = self.saved.checked.get(folder).cloned().unwrap_or_default();
         let releases: Vec<&Release> = on_offer(&checked.releases, self.tests(folder)).collect();
-        let newest = releases.first().copied();
+        let newest = newest(&releases);
         let release = match wanted {
             Some(v) => releases.iter().copied().find(|r| r.version == v),
             None => newest,
@@ -324,8 +346,10 @@ impl Manager {
         let zip = self.source.download(&release.url, &release.sha256)?;
         if only_closed { self.closed()?; } // the game may have been started during the download
         place.install(info, &release.version, &zip)?;
-        let older = newest.is_some_and(|n| version(&n.version) > version(&release.version));
-        self.saved.mods.entry(folder.into()).or_default().held = older;
+        let passed = newest.filter(|n| newer(&n.version, &release.version)).map(|n| n.version.clone());
+        let choice = self.saved.mods.entry(folder.into()).or_default();
+        choice.held = passed.is_some();
+        choice.passed = passed;
         self.save()
     }
 
@@ -368,11 +392,13 @@ impl Manager {
         let choice = self.saved.mods.entry(folder.into()).or_default();
         choice.auto = auto;
         choice.held = false;
+        choice.passed = None;
         self.save()
     }
 
     /// Updates every mod that is set to update by itself, copies installed by hand included: those
-    /// stay as a backup. Not the mods that the player went back on. Returns names and problems.
+    /// stay as a backup. Not the mods that the player went
+    /// back on, until something newer comes out, and never to a test version. Returns names and problems.
     pub fn auto_update(&mut self) -> (Vec<String>, Vec<String>) {
         let due: Vec<ModView> = self.view().mods.into_iter().filter(|m| m.due).collect();
         let (mut done, mut failed) = (Vec::new(), Vec::new());
