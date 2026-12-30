@@ -147,7 +147,7 @@ impl Manager {
         let mut me = Self { file, source, saved, running: game::running, own_checked: false, is_new: false };
         // Versions before 1.2.0 didn't keep `seen`, but those players know the manager already.
         me.is_new = me.saved.seen.is_none() && me.saved.icarus.is_none();
-        // Versions before 1.6.0 didn't keep `passed`.
+        // Versions before 1.5.1 didn't keep `passed`.
         for (folder, choice) in me.saved.mods.iter_mut().filter(|(_, c)| c.held && c.passed.is_none()) {
             choice.passed = me.saved.checked.get(folder).and_then(|c| on_offer(&c.releases, false).next()).map(|r| r.version.clone());
         }
