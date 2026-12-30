@@ -15,7 +15,7 @@ If you had the version from the zip, run the setup file and then delete the fold
 
 - Welcomes you the first time with what the mods are for, and shows what changed after each update of the manager.
 - Searches for Icarus the first time, and asks you to confirm the folder or choose it yourself.
-- Updates itself whenever it opens, from this repo's newest release.
+- Updates itself whenever it opens, from this repo's newest release. If a new version comes out while it is open, a button restarts it to update.
 - Groups the mods that work well together.
 - Installs UE4SS 4.0.0 if no mod loader is there.
 - Checks each mod's GitHub releases when it opens, and when you press **Check for updates**.

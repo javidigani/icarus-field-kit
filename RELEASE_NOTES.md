@@ -1,3 +1,3 @@
-# 1.2.0
+# 1.3.0
 
-- Added pop-up messages for change notes.
+- Added a button to restart and update the manager.
