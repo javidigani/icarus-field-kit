@@ -5,7 +5,7 @@
 //! ue4ss/Mods/<Folder>/mod-manager.json   which version is installed, and which files came with it
 //! ue4ss/Mods/<Folder>_*                  files the mod saves beside its folder
 //! ue4ss/IcarusVanillaPlus/backups/<Folder>/<id>/{info.json, mod/, kept/}
-use crate::{catalog::ModInfo, switch, why, Result};
+use crate::{catalog::ModInfo, releases, switch, why, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
@@ -24,6 +24,9 @@ pub struct Marker {
     pub version: String,
     /// Paths inside the folder, with forward slashes.
     pub files: BTreeSet<String>,
+    /// For a test version: the backup from right before the first one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -94,8 +97,38 @@ impl Place {
                 if !files.contains(&file) { copy(&old.join(&file), &new.join(&file))?; }
             }
         }
-        write_json(&new.join(MARKER), &Marker { version: version.into(), files })?;
-        self.swap(info, info.folder, &new)
+        let test = |v: &str| releases::version(v).is_some_and(|v| releases::is_test(&v));
+        let folder = self.folder(info);
+        let current = folder.and_then(|f| self.marker(f));
+        let was_test = current.as_ref().is_some_and(|m| test(&m.version));
+        let before = current.as_ref().and_then(|m| m.before.clone());
+        let mut marker = Marker { version: version.into(), files, before: before.clone().filter(|_| test(version)) };
+        write_json(&new.join(MARKER), &marker)?;
+        // A published version may not be able to read what a newer test version saved.
+        let older = current.as_ref().is_some_and(|m| releases::version(version) < releases::version(&m.version));
+        let then = match before { Some(id) if was_test && !test(version) && older => self.saved_then(info, &id)?, _ => None };
+        self.swap(info, info.folder, &new)?;
+        if test(version) && !was_test && folder.is_some() {
+            marker.before = self.backups(info).into_iter().find(|b| Some(b.folder.as_str()) == folder).map(|b| b.id);
+            write_json(&self.mods().join(info.folder).join(MARKER), &marker)?;
+        }
+        if let Some(files) = then {
+            let failed = "The published version is in place, but its saved files could not all be put back";
+            for file in self.kept(info.folder)? { fs::remove_file(file).map_err(why(failed))?; }
+            for (name, bytes) in files { fs::write(self.mods().join(name), bytes).map_err(why(failed))?; }
+        }
+        Ok(())
+    }
+
+    /// The saved files in a backup, under the names that the mod uses now. None: the backup is gone.
+    fn saved_then(&self, info: &ModInfo, id: &str) -> Result<Option<Vec<(String, Vec<u8>)>>> {
+        let Some(backup) = self.backups(info).into_iter().find(|b| b.id == id) else { return Ok(None) };
+        let kept = self.backups_of(info).join(id).join("kept");
+        let files = all_files(&kept)?.into_iter().map(|file| {
+            let bytes = fs::read(kept.join(&file)).map_err(why("Could not read the saved files"))?;
+            Ok((format!("{}{}", info.folder, file.strip_prefix(&backup.folder).unwrap_or(&file)), bytes))
+        }).collect::<Result<_>>()?;
+        Ok(Some(files))
     }
 
     /// Puts `new` in place as the folder `target`, and keeps the mod on or off as it was. A new mod
@@ -170,7 +203,8 @@ impl Place {
 
     /// Copies installed by hand are never dropped, because they can't be downloaded again.
     fn prune(&self, info: &ModInfo) {
-        for old in self.backups(info).into_iter().filter(|b| b.version.is_some()).skip(KEEP_BACKUPS) {
+        let before = self.folder(info).and_then(|f| self.marker(f)).and_then(|m| m.before);
+        for old in self.backups(info).into_iter().filter(|b| b.version.is_some() && Some(&b.id) != before.as_ref()).skip(KEEP_BACKUPS) {
             let _ = fs::remove_dir_all(self.backups_of(info).join(old.id));
         }
     }

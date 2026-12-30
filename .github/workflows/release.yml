@@ -1,8 +1,14 @@
 # Run it from the Actions tab. It builds the version in Cargo.toml, checks the files and publishes
-# them. Players' copies update themselves to it the next time they open.
+# them. Players' copies update themselves to it the next time they open. A test version is numbered
+# by itself, such as 1.5.0-test.2, and can be made from any branch.
 name: Release
 on:
   workflow_dispatch:
+    inputs:
+      test:
+        description: Test version, only for players who get those
+        type: boolean
+        default: false
 permissions:
   contents: write
 jobs:
@@ -14,6 +20,7 @@ jobs:
         shell: bash
     env:
       GH_TOKEN: ${{ github.token }}
+      TEST: ${{ inputs.test }}
     steps:
       - uses: actions/checkout@v4
       - name: Check the version
@@ -21,10 +28,15 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           number='(0|[1-9][0-9]*)'
           [[ "$version" =~ ^$number\.$number\.$number$ ]] || { echo "The version must look like 1.0.0"; exit 1; }
-          newest=$(gh release list --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName' | sed 's/^v//' | sort -V | tail -1)
+          newest=$(gh release list --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName' | grep -v -- - | sed 's/^v//' | sort -V | tail -1)
           IFS=. read -r major minor revision <<< "$newest"
           next="$((major + 1)).0.0 $major.$((minor + 1)).0 $major.$minor.$((revision + 1))"
           [[ " $next " == *" $version "* ]] || { echo "The newest release is $newest, so the next one is one of: $next"; exit 1; }
+          if [[ "$TEST" == true ]]; then
+            last=$(gh release list --limit 1000 --json tagName --jq '.[].tagName' | sed -n "s/^v$version-test\.//p" | sort -n | tail -1)
+            sed -i "0,/^version = .*/s//version = \"$version-test.$((${last:-0} + 1))\"/" Cargo.toml
+            version="$version-test.$((${last:-0} + 1))"
+          fi
           echo "version=$version" >> "$GITHUB_ENV"
       - name: Test
         run: cargo test -p manager-core
@@ -64,4 +76,8 @@ jobs:
           # A draft until both files are up, so that nobody updates to half a release.
           gh release create "$tag" IcarusVanillaPlus-Setup.exe "IcarusVanillaPlus-$tag.zip" --draft --target "$GITHUB_SHA" \
             --title "Icarus Vanilla+ Mod Manager $version" --notes-file notes.md
-          gh release edit "$tag" --draft=false --latest
+          if [[ "$TEST" == true ]]; then
+            gh release edit "$tag" --draft=false --prerelease
+          else
+            gh release edit "$tag" --draft=false --latest
+          fi

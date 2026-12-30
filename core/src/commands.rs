@@ -30,6 +30,14 @@ impl Manager {
                 self.set_auto_all(args["auto"].as_bool().ok_or("On or off?")?)?;
                 (note, problems) = self.update_unless_running();
             }
+            "set_tests" => {
+                self.set_tests(folder, args["tests"].as_bool())?;
+                (note, problems) = self.update_unless_running();
+            }
+            "set_tests_all" => {
+                self.set_tests_all(args["tests"].as_bool().ok_or("On or off?")?)?;
+                (note, problems) = self.update_unless_running();
+            }
             "confirm" => self.choose(std::path::Path::new(args["path"].as_str().unwrap_or("")))?,
             "seen" => self.seen()?,
             "open" => self.open(args["url"].as_str().unwrap_or(""))?,

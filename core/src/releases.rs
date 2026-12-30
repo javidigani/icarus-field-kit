@@ -11,6 +11,7 @@ pub struct Release {
     pub version: String,
     pub date: String,
     pub notes: String,
+    /// Only for players who get test versions.
     pub prerelease: bool,
     pub url: String,
     pub sha256: String,
@@ -44,6 +45,10 @@ pub fn version(text: &str) -> Option<semver::Version> {
     semver::Version::parse(text.trim_start_matches(['v', 'V'])).ok()
 }
 
+/// A version for testers: 1.3.0-test.2, or any version of an experimental mod, which stays at 0.x
+/// until it becomes one of the standard mods.
+pub fn is_test(version: &semver::Version) -> bool { !version.pre.is_empty() || version.major == 0 }
+
 /// Usable releases, newest version first. A release without a checksum is left out.
 pub fn parse(json: &str, folder: &str) -> Result<Vec<Release>> {
     let raw: Vec<RawRelease> = serde_json::from_str(json).map_err(why("GitHub sent an answer that can't be read"))?;
@@ -56,7 +61,7 @@ pub fn parse(json: &str, folder: &str) -> Result<Vec<Release>> {
             version: version.to_string(),
             date: r.published_at.unwrap_or_default().chars().take(10).collect(),
             notes: r.body.unwrap_or_default(),
-            prerelease: r.prerelease || !version.pre.is_empty(),
+            prerelease: r.prerelease || is_test(&version),
             url: asset.browser_download_url,
             sha256,
         }))
