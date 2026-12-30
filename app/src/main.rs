@@ -28,7 +28,7 @@ async fn call(app: tauri::AppHandle, state: tauri::State<'_, Shared>, name: Stri
                 let exe = std::env::current_exe().map_err(|e| e.to_string())?;
                 // Not again right after an update, unless the player asks for it.
                 let asked = args["asked"] == true;
-                if (asked || !updated) && manager.update_self(&exe)?.is_some() {
+                if (asked || !updated) && manager.update_self(&exe, args["version"].as_str())?.is_some() {
                     restart(&app, exe)?;
                     return Ok(json!({ "restarting": true }));
                 }

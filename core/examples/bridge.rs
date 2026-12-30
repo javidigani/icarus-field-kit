@@ -10,7 +10,7 @@ fn main() {
         let name = ask["name"].as_str().unwrap();
         if name == "update_self" {
             // For the tests: replaces this very program, as the app does.
-            let answer = m.update_self(&std::env::current_exe().unwrap());
+            let answer = m.update_self(&std::env::current_exe().unwrap(), ask["args"]["version"].as_str());
             println!("{}", serde_json::json!({ "ok": answer.as_ref().ok(), "err": answer.err() }));
             continue;
         }

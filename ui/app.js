@@ -32,6 +32,7 @@ async function run(name, args = {}, doing = "Working…") {
 const openLink = url => window.__TAURI__.core.invoke("call", { name: "open", args: { url } })
   .catch(error => { close(); message = { bad: true, text: String(error) }; draw(); });
 
+const isTest = version => version.includes("-");
 // "1.3.0-test.2" reads as "1.3.0 test 2".
 const named = version => version.replace(/-test\.(\d+)$/, " test $1");
 
@@ -60,10 +61,12 @@ function draw() {
   $("auto-all").disabled = !!busy;
   $("tests-all").checked = view.tests;
   $("tests-all").disabled = !!busy;
-  $("own").textContent = view.own_update ? "Update ready: " + named(view.own_newest) : (view.own_newest ? "Latest: " : "Version ") + named(view.own_version);
+  $("own").textContent = view.own_update ? "Update ready: " + named(view.own_newest) : (isTest(view.own_version) ? "Test version: " : view.own_newest ? "Latest: " : "Version ") + named(view.own_version);
   $("restart").hidden = !view.own_update;
   $("restart").disabled = !!busy;
   $("own").className = view.own_update ? "new" : view.own_newest ? "fine" : "";
+  $("own-test").hidden = !view.own_test;
+  $("own-test").textContent = view.own_test ? "Test ready: " + named(view.own_test) : "";
   $("checked").textContent = view.checked_at ? "Checked " + new Date(view.checked_at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "medium" }) : "Not checked yet";
   const focus = document.activeElement?.id;
   $("mods").replaceChildren(...(view.icarus ? view.groups.map(group) : [setup()]));
@@ -104,7 +107,6 @@ function row(m) {
   const locked = isLocked();
   let state, look = "";
   if (m.state === "none") state = m.newest ? "Turn it on to install it" : "No release yet";
-  else if (m.leaving) { state = `Goes back to ${named(m.newest)}` + (view.running ? " once Icarus is closed" : ""); look = "new"; }
   else if (m.held && m.update) state = `Staying here. Update ready: ${named(m.newest)}`;
   else if (m.update) { state = `Update ready: ${named(m.newest)}` + (m.due && view.running ? ". Installs once Icarus is closed" : ""); look = "new"; }
   else if (m.testing) { state = m.experimental ? "Experimental" : "Test version"; look = "new"; }
@@ -122,6 +124,7 @@ function row(m) {
     el("div", {},
       el("div", { className: "version" }, m.version ? named(m.version) : (m.state === "hand" ? "By hand" : "Not installed")),
       el("div", { className: "state " + look }, state),
+      m.test_ready && el("div", {}, el("button", { id: "test-" + m.folder, className: "link new", disabled: !!busy, onclick: () => more(m.folder) }, "Test ready: " + named(m.test_ready))),
       m.releases.length > 0 && el("button", { id: "notes-" + m.folder, className: "link", ariaLabel: "Release notes of " + m.name, onclick: () => releaseNotes(m.name, m.releases, m.version) }, "Release notes")),
     el("div", { className: "actions" },
       m.update && el("button", { className: "go", disabled: locked, onclick: () => update(m) }, "Update"),
@@ -161,7 +164,7 @@ function simBar() {
 $("sim").onclose = () => { $("sim").replaceChildren(); $("try-" + simFolder)?.focus(); }; // stops the simulation
 
 function show(...content) {
-  $("dialog").replaceChildren(...content);
+  $("dialog").replaceChildren(...content.filter(c => c)); // like el(), so that "condition && ..." can leave something out
   if (!$("dialog").open) $("dialog").showModal();
 }
 const close = () => $("dialog").close();
@@ -176,10 +179,10 @@ function changes(text) {
     || parts.filter(p => !/^## (Install|Status|SHA-256)\s/.test(p)).join("").trim() || "No notes for this version.";
 }
 
-function releaseNotes(name, releases, installed) {
+function releaseNotes(name, releases, installed, action = () => null) {
   show(el("h2", {}, name + " release notes"),
     ...releases.map((r, i) => el("details", { open: i === 0 },
-      el("summary", {}, named(r.version), testTag(r), el("small", {}, r.date), r.version === installed && el("span", { className: "state fine" }, "Installed")),
+      el("summary", {}, named(r.version), testTag(r), el("small", {}, r.date), r.version === installed ? el("span", { className: "state fine" }, "Installed") : action(r)),
       markdown(changes(r.notes)))),
     foot());
 }
@@ -207,16 +210,16 @@ function more(folder) {
   } }, el("option", { value: "all" }, `Same as all mods (${view.auto ? "automatic" : "by hand"})`),
     el("option", { value: "yes" }, "Automatic"), el("option", { value: "no" }, "By hand"));
   auto.value = m.auto === null ? "all" : m.auto ? "yes" : "no";
-  const tests = el("select", { ariaLabel: "Test versions of this mod", onchange: e => stopTests({ all: view.tests, yes: true, no: false }[e.target.value], [m], async () => {
-    await run("set_tests", { folder, tests: { all: null, yes: true, no: false }[tests.value] }, "Looking for updates to install…");
+  const tests = el("select", { ariaLabel: "Test versions of this mod", onchange: async e => {
+    await run("set_tests", { folder, tests: { all: null, yes: true, no: false }[e.target.value] }, "Saving…");
     more(folder);
-  }, () => more(folder)) }, el("option", { value: "all" }, `Same as all mods (${view.tests ? "on" : "off"})`),
-    el("option", { value: "yes" }, "On"), el("option", { value: "no" }, "Off"));
+  } }, el("option", { value: "all" }, `Same as all mods (${view.tests ? "shown" : "hidden"})`),
+    el("option", { value: "yes" }, "Shown"), el("option", { value: "no" }, "Hidden"));
   tests.value = m.tests === null ? "all" : m.tests ? "yes" : "no";
   show(el("h2", {}, m.name),
-    el("div", { className: "row" }, el("div", {}, "Updates", m.held && el("small", {}, "Paused because you chose an older version. Pick a setting here, or press Update, to start again."),
+    el("div", { className: "row" }, el("div", {}, "Updates", m.held && el("small", {}, "You chose an older version, so this mod stays on it until a newer release comes out. To update now, press Update."),
       m.state === "hand" && el("small", {}, "You installed this copy by hand. The manager keeps a full backup of it when it updates.")), auto),
-    !m.experimental && el("div", { className: "row" }, el("div", {}, "Test versions", el("small", {}, "Try changes before they are published for everyone.")), tests),
+    !m.experimental && el("div", { className: "row" }, el("div", {}, "Test versions", el("small", {}, "Changes to try before they are published for everyone. You install them yourself from the list below.")), tests),
     el("h3", {}, "Versions"),
     ...(m.releases.length ? m.releases.map(r => el("div", { className: "row" },
       el("div", {}, named(r.version), testTag(r), el("small", {}, r.date)),
@@ -225,21 +228,13 @@ function more(folder) {
     foot());
 }
 
-// Turning test versions off puts back what was saved before the test, so ask first.
-function stopTests(on, mods, go, stay) {
-  const leaving = on ? [] : mods.filter(m => m.testing && !m.experimental);
-  if (!leaving.length) return go();
-  show(el("h2", {}, "Stop getting test versions?"),
-    el("p", {}, `${leaving.map(m => m.name).join(", ")} will go back to the published version once Icarus is closed. Your saved labels, lists and settings go back to how they were before the test, because the published version may not be able to read newer ones.`),
-    el("div", { className: "foot" }, el("button", { onclick: stay }, "Not now"), el("button", { className: "go", onclick: () => { close(); go(); } }, "Stop")));
-}
-
 const older = (m, r) => m.version && m.releases.indexOf(r) > m.releases.findIndex(x => x.version === m.version);
 
 function pick(m, r) {
   const back = older(m, r);
   show(el("h2", {}, back ? `Go back to ${m.name} ${named(r.version)}?` : `Install ${m.name} ${named(r.version)}?`),
     el("p", {}, m.testing && !r.prerelease && back ? "Your labels, lists and settings go back to how they were before the test, because this version may not be able to read newer ones." : "Your labels, lists and settings stay as they are." + (back ? " An older version may not be able to read what a newer one saved. If so, update the mod again." : "")),
+    r.prerelease && el("p", {}, "This is a test version. It stays until you change it, or until automatic updates find a newer published version."),
     m.server && el("p", {}, together(m)),
     el("div", { className: "foot" }, el("button", { onclick: () => more(m.folder) }, "Not now"),
       el("button", { className: "go", onclick: () => { close(); run("install", { folder: m.folder, version: r.version }, `Installing ${m.name} ${named(r.version)}…`); } }, back ? "Go back" : "Install")));
@@ -272,14 +267,17 @@ function welcome() {
 }
 
 $("folder").onclick = chooseFolder;
-$("own-notes").onclick = () => releaseNotes("Mod manager", view.own_releases, view.own_version);
+// Test versions of the manager are installed from here too, and so is the way back from one.
+$("own-notes").onclick = $("own-test").onclick = () => {
+  releaseNotes("Mod manager", view.own_releases, view.own_version, r => {
+    const back = r.version === view.own_back;
+    return (back || r.version === view.own_test) && el("button", { disabled: !!busy, onclick: e => { e.preventDefault(); close(); run("update_self", { asked: true, version: r.version }, `Installing version ${named(r.version)} of the manager…`); } }, back ? "Go back" : "Install");
+  });
+};
 $("play").onclick = () => run("play", {}, "Updating mods and starting Icarus…");
 $("restart").onclick = () => run("update_self", { asked: true }, `Updating the manager to ${named(view.own_newest)}…`);
 $("check").onclick = () => run("check", {}, "Checking for updates…");
-$("tests-all").onchange = e => {
-  const tests = e.target.checked;
-  stopTests(tests, view.mods.filter(m => m.tests === null), () => run("set_tests_all", { tests }, tests ? "Looking for test versions…" : "Saving…"), () => { close(); draw(); });
-};
+$("tests-all").onchange = e => run("set_tests_all", { tests: e.target.checked }, "Saving…");
 $("auto-all").onchange = e => run("set_auto_all", { auto: e.target.checked }, e.target.checked ? "Updating mods…" : "Saving…");
 
 (async () => {

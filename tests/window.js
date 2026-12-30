@@ -49,7 +49,7 @@ async function openInChromium() {
   await page.exposeFunction("bridge", ask => new Promise(done => { waiting.push(done); bridge.stdin.write(JSON.stringify(ask) + "\n"); }));
   await page.addInitScript(() => {
     window.__TAURI__ = { core: { invoke: async (_, ask) => {
-      if (ask.name === "update_self") window.asked = ask.args.asked, ask = { name: "view", args: {} }; // the app does this one itself
+      if (ask.name === "update_self") window.asked = ask.args.asked, window.version = ask.args.version, ask = { name: "view", args: {} }; // the app does this one itself
       const a = await window.bridge(ask); if (a.err) throw a.err; return a.ok;
     } } };
   });
@@ -92,7 +92,7 @@ async function openInChromium() {
   await shot("1-first-open");
 
   // Test versions and the experimental mod only show with the switch on.
-  const tests = page.locator("#bar .switch", { hasText: "Get test versions" });
+  const tests = page.locator("#bar .switch", { hasText: "Show test versions" });
   assert.equal(await mod("Icon Bar").count(), 0);
   await tests.click(); await idle();
   assert.equal(await page.locator(".group", { hasText: "Experiments" }).locator(".mod").count(), 1);
@@ -185,24 +185,29 @@ async function openInChromium() {
   assert.equal(await page.evaluate(() => { scrollTo(0, 9999); return scrollY; }), 0, "only the list scrolls, not the window");
   await shot("7-icon-bar");
 
-  // Off again: the test version makes way for the published one, and the experimental mod is off and gone.
+  // Automatic updates are on, and still leave test versions alone. One is installed by picking it.
   await page.evaluate(() => { view.running = false; draw(); });
   await mod("Network Graph").locator(".switch").click(); await idle();
-  assert.match(await mod("Network Graph").innerText(), /1\.3\.0 test 1[\s\S]*Test version/);
-  await shot("12-test-version");
-  await button(mod("Network Graph"), "Versions").click();
-  await dialog.locator(".row", { hasText: "1.3.0 test 1" }).getByText("test version").waitFor();
+  await button(page, "Check for updates").click(); await idle();
+  assert.match(await mod("Network Graph").innerText(), /1\.2\.0[\s\S]*Up to date[\s\S]*Test ready: 1\.3\.0 test 1/);
+  await shot("12-test-ready");
+  await button(mod("Network Graph"), "Test ready: 1.3.0 test 1").click();
   await shot("13-test-versions-of-a-mod");
-  await button(dialog, "Close").click();
-  await tests.click();
-  await dialog.getByText("Network Graph will go back").waitFor();
-  await shot("14-stop-test-versions");
-  await button(dialog, "Not now").click();
-  assert(await tests.locator("input").isChecked());
-  await tests.click(); await button(dialog, "Stop").click(); await idle();
-  assert.match(await mod("Network Graph").innerText(), /1\.2\.0[\s\S]*Up to date/);
+  await dialog.locator(".row", { hasText: "1.3.0 test 1" }).getByRole("button", { name: "Install" }).click();
+  await dialog.getByText("This is a test version.").waitFor();
+  assert(!/false|null|undefined/.test(await dialog.first().innerText()));
+  await shot("14-install-test");
+  await button(dialog, "Install").click(); await idle();
+  assert.match(await mod("Network Graph").innerText(), /1\.3\.0 test 1[\s\S]*Test version/);
+  // Hidden again: the installed one stays, and the experimental mod is off and gone.
+  await tests.click(); await idle();
+  assert.match(await mod("Network Graph").innerText(), /1\.3\.0 test 1[\s\S]*Test version/);
   assert.equal(await mod("Icon Bar").count(), 0);
   assert(!fs.existsSync(path.join(mods, "IcarusVanillaPlus_ModBar/enabled.txt")));
+  await button(mod("Network Graph"), "Versions").click();
+  await dialog.locator(".row", { hasText: "1.2.0" }).getByRole("button", { name: "Go back" }).click();
+  await button(dialog, "Go back").click(); await idle();
+  assert.match(await mod("Network Graph").innerText(), /1\.2\.0[\s\S]*Up to date/);
 
   const latest = fs.readFileSync(path.join(__dirname, "../RELEASE_NOTES.md"), "utf8").replace(/^.*\n/, "");
   await page.evaluate(text => news(text), latest);
@@ -216,8 +221,24 @@ async function openInChromium() {
   // A newer manager comes out while this one is open: a button restarts it into the update.
   assert(await page.locator("#restart").isHidden());
   const own = path.join(kit, "releases/icarus-vanilla-plus-mod-manager.json");
+  const release = tag => fs.writeFileSync(own, JSON.stringify([{ tag_name: tag, assets: [{ name: `IcarusVanillaPlus-${tag}.zip`, browser_download_url: "x", digest: "sha256:0" }] }]));
+  if (!app) {
+    // A test version of the manager is only offered, and installed from its release notes.
+    release("v100.0.0-test.1");
+    await tests.click(); await idle();
+    await button(page, "Check for updates").click(); await idle();
+    assert.match(await page.locator("#own").innerText(), /^Latest/);
+    assert(await page.locator("#restart").isHidden());
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scrolling with a test version");
+    await button(page, "Test ready: 100.0.0 test 1").click();
+    await page.waitForTimeout(200); await shot("15-test-of-the-manager");
+    await button(dialog, "Install").click(); await idle();
+    assert.equal(await page.evaluate(() => window.version), "100.0.0-test.1");
+    await tests.click(); await idle();
+    assert(await page.locator("#own-test").isHidden());
+  }
   if (app) fs.writeFileSync(own, fs.readFileSync(own, "utf8").replace(`"v${newer}"`, '"v100.0.0"'));
-  else fs.writeFileSync(own, JSON.stringify([{ tag_name: "v100.0.0", assets: [{ name: "IcarusVanillaPlus-v100.0.0.zip", browser_download_url: "x", digest: "sha256:0" }] }]));
+  else release("v100.0.0");
   await button(page, "Check for updates").click(); await idle();
   assert.equal(await page.locator("#own").innerText(), "Update ready: 100.0.0");
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scrolling with the button");
