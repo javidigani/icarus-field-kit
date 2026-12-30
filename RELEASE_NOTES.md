@@ -1,3 +1,3 @@
-# 1.3.0
+# 1.3.1
 
-- Added a button to restart and update the manager.
+- Updated the keys and simulations: all mods with a key now open from one menu on F2.
