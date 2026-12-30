@@ -18,9 +18,9 @@ function watch(page) {
   page.on("console", m => m.type() === "error" && problems.push(m.text()));
 }
 
-async function openApp() {
+async function openApp(start = true) {
   const port = 9333;
-  spawn(app, ["--test", kit], { stdio: "ignore", detached: true,
+  if (start) spawn(app, ["--test", kit], { stdio: "ignore", detached: true,
     env: { ...process.env, TEST_PORT: port } });
   // It updates itself and starts again, so keep looking until the newer version answers.
   let last = "";
@@ -49,7 +49,7 @@ async function openInChromium() {
   await page.exposeFunction("bridge", ask => new Promise(done => { waiting.push(done); bridge.stdin.write(JSON.stringify(ask) + "\n"); }));
   await page.addInitScript(() => {
     window.__TAURI__ = { core: { invoke: async (_, ask) => {
-      if (ask.name === "update_self") ask = { name: "view", args: {} }; // the app does this one itself
+      if (ask.name === "update_self") window.asked = ask.args.asked, ask = { name: "view", args: {} }; // the app does this one itself
       const a = await window.bridge(ask); if (a.err) throw a.err; return a.ok;
     } } };
   });
@@ -178,6 +178,27 @@ async function openInChromium() {
   await page.setViewportSize({ width: 760, height: 520 });
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scrolling");
   await shot("6-small-window");
+  // A newer manager comes out while this one is open: a button restarts it into the update.
+  assert(await page.locator("#restart").isHidden());
+  const own = path.join(kit, "releases/icarus-vanilla-plus-mod-manager.json");
+  if (app) fs.writeFileSync(own, fs.readFileSync(own, "utf8").replace(`"v${newer}"`, '"v100.0.0"'));
+  else fs.writeFileSync(own, JSON.stringify([{ tag_name: "v100.0.0", assets: [{ name: "IcarusVanillaPlus-v100.0.0.zip", browser_download_url: "x", digest: "sha256:0" }] }]));
+  await button(page, "Check for updates").click(); await idle();
+  assert.equal(await page.locator("#own").innerText(), "Update ready: 100.0.0");
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scrolling with the button");
+  await shot("10-restart-small-window");
+  await page.setViewportSize({ width: 1080, height: 760 });
+  await shot("10-restart");
+  const closed = new Promise(done => browser.once("disconnected", done));
+  await button(page, "Restart to update").click();
+  if (app) {
+    // The pretend release holds the same program, so the version stays as it was.
+    await closed; // the open one really ended
+    const again = await openApp(false);
+    await again.page.getByText(`The manager updated itself to ${newer}.`).waitFor();
+    await again.browser.close();
+  } else { await idle(); assert.equal(await page.evaluate(() => window.asked), true); }
+
   assert.deepEqual(outside, [], "a simulation asked for something outside its file");
   assert.deepEqual(problems, []);
   console.log("window test passed");

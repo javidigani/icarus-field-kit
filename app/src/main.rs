@@ -26,12 +26,14 @@ async fn call(app: tauri::AppHandle, state: tauri::State<'_, Shared>, name: Stri
             "update_self" => {
                 let mut manager = lock();
                 let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-                if !updated && manager.update_self(&exe)?.is_some() {
+                // Not again right after an update, unless the player asks for it.
+                let asked = args["asked"] == true;
+                if (asked || !updated) && manager.update_self(&exe)?.is_some() {
                     restart(&app, exe)?;
                     return Ok(json!({ "restarting": true }));
                 }
                 let mut view = manager.call("view", &Value::Null)?;
-                if updated { view["note"] = json!(format!("The manager updated itself to {}.", env!("CARGO_PKG_VERSION"))); }
+                if updated && !asked { view["note"] = json!(format!("The manager updated itself to {}.", env!("CARGO_PKG_VERSION"))); }
                 Ok(view)
             }
             _ => lock().call(&name, &args),
@@ -41,7 +43,7 @@ async fn call(app: tauri::AppHandle, state: tauri::State<'_, Shared>, name: Stri
 
 fn restart(app: &tauri::AppHandle, exe: PathBuf) -> Result<(), String> {
     tauri_plugin_single_instance::destroy(app); // or the new program would hand over to this one
-    std::process::Command::new(exe).args(std::env::args_os().skip(1)).arg(UPDATED).spawn()
+    std::process::Command::new(exe).args(std::env::args_os().skip(1).filter(|a| a != UPDATED)).arg(UPDATED).spawn()
         .map_err(|e| format!("The manager updated itself. Close it and open it again to use the new version. ({e})"))?;
     app.exit(0);
     Ok(())
