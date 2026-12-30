@@ -20,7 +20,7 @@ button,input,textarea{font:inherit;color:inherit}button{cursor:pointer}
 :focus-visible{outline:3px solid #fff;outline-offset:2px}
 .btn{min-height:42px;padding:6px 14px;background:#2b3026e6;border:1px solid #98a67e;color:#dfe8bd;font-size:16px;font-weight:400;letter-spacing:.04em;display:inline-flex;align-items:center;justify-content:center;gap:9px}
 .btn:hover:not(:disabled){background:#4a5340}kbd{font:600 15px Oxanium,sans-serif;background:#d3e3a9;color:#14160f;border-radius:2px;padding:3px 7px;letter-spacing:0}.btn:disabled{opacity:.45;cursor:default}
-.btn.go{background:#3d2c0cf0;border-color:#d0901f;color:var(--amber)}.btn.go:hover:not(:disabled){background:#5b4212}.btn[aria-pressed=true]{background:var(--amber);border-color:var(--amber);color:#14120e}
+.btn.go{background:#3d2c0cf0;border-color:#d0901f;color:var(--amber)}.btn.go:hover:not(:disabled){background:#5b4212}.btn[aria-pressed=true]{background:var(--amber);border-color:var(--amber);color:#14120e}.btn[aria-pressed=true]:hover:not(:disabled){background:#ffd069}
 .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .bar{background:var(--amber);color:#14120e;font-weight:600;padding:5px 12px;display:flex;justify-content:space-between;gap:12px;align-items:baseline}
 .panel{background:#161613e6;border:1px solid #5d6350}
@@ -94,7 +94,7 @@ function fog(metres,px){const c=document.createElement('canvas');c.width=c.heigh
 const G=guide('A cairn is a pile of stones you can build in Icarus. This mod adds a map that shows every cairn you give a name, so you can find a good spot again. You are the blue arrow.',[
  {id:'walk',ask:'Click a dark part of the map to walk there.',at:'#map',got:'Dark areas are places you have not explored yet. The map uncovers only the land you walk past, just like the map in the game.'},
  {id:'build',ask:'Press "Build a cairn here" to mark this spot.',at:'#build',got:'You built a cairn, but the map does not show it yet. The game calls every new cairn "Waystone", and the map shows only cairns with a name of their own.'},
- {id:'name',ask:'Type a name for it in the list, for example "Iron here".',at:'#list li:first-child input',got:'Your cairn is now on the map with the name you gave it. The game saves the name, and friends who have the mod see it on their map too. In the game, you open this map with the F5 key.'}]);
+ {id:'name',ask:'Type a name for it in the list, for example "Iron here".',at:'#list li:first-child input',got:'Your cairn is now on the map with the name you gave it. The game saves the name, and friends who have the mod see it on their map too. In the game, you open this map with the F2 key.'}]);
 const $=id=>document.getElementById(id),M=80*TILE,DEFAULT='Waystone',MAX=40;
 const land=terrain(1000,M,11,true),ctx=$('land').getContext('2d');
 const BLUE='#0084fd';
@@ -128,7 +128,7 @@ function go(x,y){goal={x:Math.max(0,Math.min(M-1,x)),y:Math.max(0,Math.min(M-1,y
  if(!raf){last=performance.now();raf=requestAnimationFrame(step)}}
 $('map').addEventListener('click',e=>{const r=$('land').getBoundingClientRect();go((e.clientX-r.left)/r.width*M,(e.clientY-r.top)/r.height*M)});
 $('map').addEventListener('keydown',e=>{const k={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(k){e.preventDefault();go(me.x+k[0]*250,me.y+k[1]*250)}});
-let away=false;addEventListener('keydown',e=>{if(e.key==='F5'){e.preventDefault();away=!away;$('map').style.visibility=away?'hidden':'';G.say(away?'The map is closed. Press F5 again to open it.':'The map is open again. The F5 key opens and closes it.')}});
+let away=false;addEventListener('keydown',e=>{if(e.key==='F2'){e.preventDefault();away=!away;$('map').style.visibility=away?'hidden':'';G.say(away?'The map is closed. Press F2 again to open it.':'The map is open again. If you use more Vanilla+ mods, F2 opens a menu instead, where you choose what to show.')}});
 $('build').onclick=()=>{goal=null;const c={id:next++,x:me.x,y:me.y,name:DEFAULT};cairns.unshift(c);list();marks();$('n'+c.id).focus();$('n'+c.id).select();G.did('build')};
 $('list').addEventListener('input',e=>{const c=cairns.find(c=>c.id==e.target.dataset.id);c.name=e.target.value;marks();if(named(c)&&visible(c))G.did('name');else if(!named(c))G.say('The map does not show this cairn, because it has no name of its own. Type a name to show it.')});
 $('list').addEventListener('click',e=>{const x=e.target.dataset.x;if(x){cairns=cairns.filter(c=>c.id!=x);list();marks();G.say('You took that cairn down, so it is no longer on the map or in the list.')}});
