@@ -2,7 +2,7 @@
 # installed.ps1 <setup.exe> <test kit> <folder for screenshots> <version it updates itself to>
 param($setup, $kit, $shots, $newer)
 $ErrorActionPreference = "Stop"
-$name = "Icarus Vanilla+ Mod Manager"
+$name = "Icarus Field Kit"
 $dir = "$env:LOCALAPPDATA\$name"
 $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\$name.lnk"
 $entry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$name"

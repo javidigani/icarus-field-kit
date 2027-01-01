@@ -65,16 +65,33 @@ pub fn clean_up(exe: &Path) -> bool {
     clean
 }
 
+/// Whether Windows lists `exe` as the installed program of this name.
+#[cfg(windows)]
+pub fn is_installed_as(exe: &Path, product: &str) -> bool {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    RegKey::predef(HKEY_CURRENT_USER).open_subkey(format!("{UNINSTALL}{product}")).is_ok_and(|key| is_in(exe, &key))
+}
+
+#[cfg(not(windows))]
+pub fn is_installed_as(_: &Path, _: &str) -> bool { false }
+
+#[cfg(windows)]
+const UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\";
+
+#[cfg(windows)]
+fn is_in(exe: &Path, key: &winreg::RegKey) -> bool {
+    let folder: String = key.get_value("InstallLocation").unwrap_or_default();
+    let same = |a: &Path, b: &Path| matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b);
+    exe.parent().is_some_and(|dir| same(dir, Path::new(folder.trim_matches('"'))))
+}
+
 /// After an update of an installed copy: Windows lists the version that the installer wrote, so
 /// bring that up to date. A copy that wasn't installed isn't in that list, and nothing changes.
 #[cfg(windows)]
 pub fn show_version(exe: &Path, product: &str, version: &str) {
     use winreg::{enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE}, RegKey};
-    let entry = format!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{product}");
-    let Ok(key) = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(entry, KEY_READ | KEY_WRITE) else { return };
-    let folder: String = key.get_value("InstallLocation").unwrap_or_default();
-    let same = |a: &Path, b: &Path| matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b);
-    if exe.parent().is_some_and(|dir| same(dir, Path::new(folder.trim_matches('"')))) {
+    let Ok(key) = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(format!("{UNINSTALL}{product}"), KEY_READ | KEY_WRITE) else { return };
+    if is_in(exe, &key) {
         let _ = key.set_value("DisplayVersion", &version);
     }
 }

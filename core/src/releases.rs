@@ -49,20 +49,21 @@ pub fn version(text: &str) -> Option<semver::Version> {
 /// until it becomes one of the standard mods.
 pub fn is_test(version: &semver::Version) -> bool { !version.pre.is_empty() || version.major == 0 }
 
-/// Usable releases, newest version first. A release without a checksum is left out.
-pub fn parse(json: &str, folder: &str) -> Result<Vec<Release>> {
+/// Usable releases, newest version first: those with a file that starts with one of the names, the first
+/// name before the others, and has this ending. A release without a checksum is left out.
+pub fn parse(json: &str, names: &[&str], ending: &str) -> Result<Vec<Release>> {
     let raw: Vec<RawRelease> = serde_json::from_str(json).map_err(why("GitHub sent an answer that can't be read"))?;
     let mut found: Vec<(semver::Version, Release)> = raw.into_iter().filter(|r| !r.draft).filter_map(|r| {
         let version = version(&r.tag_name)?;
-        let asset = r.assets.into_iter()
-            .find(|a| a.name.starts_with(folder) && a.name.to_lowercase().ends_with(".zip"))?;
-        let sha256 = asset.digest?.strip_prefix("sha256:")?.to_lowercase();
+        let asset = names.iter().find_map(|name| r.assets.iter()
+            .find(|a| a.name.starts_with(name) && a.name.to_lowercase().ends_with(ending)))?;
+        let sha256 = asset.digest.as_ref()?.strip_prefix("sha256:")?.to_lowercase();
         Some((version.clone(), Release {
             version: version.to_string(),
             date: r.published_at.unwrap_or_default().chars().take(10).collect(),
             notes: r.body.unwrap_or_default(),
             prerelease: r.prerelease || is_test(&version),
-            url: asset.browser_download_url,
+            url: asset.browser_download_url.clone(),
             sha256,
         }))
     }).collect();
@@ -75,7 +76,7 @@ fn agent() -> ureq::Agent {
         .timeout_global(Some(Duration::from_secs(120)))
         .timeout_connect(Some(Duration::from_secs(10)))
         .https_only(true)
-        .user_agent("icarus-vanilla-plus-mod-manager")
+        .user_agent("icarus-field-kit")
         .tls_config(ureq::tls::TlsConfig::builder()
             .provider(ureq::tls::TlsProvider::NativeTls)
             .root_certs(ureq::tls::RootCerts::PlatformVerifier)
@@ -91,7 +92,7 @@ fn github_error(e: ureq::Error) -> String {
 }
 
 impl Source {
-    pub fn list(&self, repo: &str, folder: &str) -> Result<Vec<Release>> {
+    pub fn list(&self, repo: &str, names: &[&str], ending: &str) -> Result<Vec<Release>> {
         let json = match self {
             Source::GitHub => match agent()
                 .get(format!("https://api.github.com/repos/{OWNER}/{repo}/releases?per_page=50"))
@@ -107,7 +108,7 @@ impl Source {
                 Err(_) => "[]".into(),
             },
         };
-        parse(&json, folder)
+        parse(&json, names, ending)
     }
 
     /// The zip's bytes, only when they match the checksum.

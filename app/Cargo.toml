@@ -1,5 +1,5 @@
 [package]
-name = "icarus-vanilla-plus-mod-manager"
+name = "icarus-field-kit"
 version.workspace = true
 edition = "2021"
 

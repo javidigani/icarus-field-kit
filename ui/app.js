@@ -255,21 +255,21 @@ function news(notes) {
 // The first time the manager opens.
 function welcome() {
   const point = (name, text) => el("li", {}, el("strong", {}, name + ": "), text);
-  once(el("h2", {}, "Welcome to Icarus Vanilla+"),
+  once(el("h2", {}, "Welcome to Icarus Field Kit"),
     el("div", { className: "welcome" },
       el("p", { className: "lead" }, "For players who love Icarus but can't play it every day."),
       el("p", {}, "These mods don't play the game for you. They get you back into it faster: find your way, pick up where you left off, and find your things."),
       el("ul", {}, point("Small", "each mod does one job and stays out of your way."),
         point("Still Icarus", "no free items, no shortcuts past the challenge."),
         point("Your choice", "turn any mod on or off, just restart Icarus after making changes.")),
-      el("small", {}, "All Vanilla+ mods are designed to work together. You can use mods from other places alongside them at your own risk. We don't test or support those, since many include game-breaking experiences that don't fit Vanilla+."),
+      el("small", {}, "All Field Kit mods are designed to work together. You can use mods from other places alongside them at your own risk. We don't test or support those, since many include game-breaking experiences that don't fit Field Kit."),
       el("button", { className: "main", autofocus: true, onclick: close }, "Choose my mods")));
 }
 
 $("folder").onclick = chooseFolder;
 // Test versions of the manager are installed from here too, and so is the way back from one.
 $("own-notes").onclick = $("own-test").onclick = () => {
-  releaseNotes("Mod manager", view.own_releases, view.own_version, r => {
+  releaseNotes("Icarus Field Kit", view.own_releases, view.own_version, r => {
     const back = r.version === view.own_back;
     return (back || r.version === view.own_test) && el("button", { disabled: !!busy, onclick: e => { e.preventDefault(); close(); run("update_self", { asked: true, version: r.version }, `Installing version ${named(r.version)} of the manager…`); } }, back ? "Go back" : "Install");
   });

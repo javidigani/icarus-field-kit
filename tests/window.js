@@ -74,7 +74,7 @@ async function openInChromium() {
   const idle = () => page.waitForFunction(() => view.icarus && !busy);
 
   if (app) await page.getByText(`The manager updated itself to ${newer}.`).waitFor();
-  await page.getByText("Welcome to Icarus Vanilla+").waitFor(); await page.waitForTimeout(300);
+  await page.getByText("Welcome to Icarus Field Kit").waitFor(); await page.waitForTimeout(300);
   await shot("0-welcome");
   await button(dialog, "Choose my mods").click(); await dialog.first().waitFor({ state: "hidden" });
   assert.equal(await page.getByText("What's new in").count(), 0, "no release notes for someone new");
@@ -136,12 +136,12 @@ async function openInChromium() {
   assert.equal(page.url(), before, "a link doesn't replace the window");
   await shot("2-take-over");
   await button(dialog, "Update").click(); await idle();
-  assert.equal(fs.readFileSync(path.join(mods, "IcarusVanillaPlus_BoxSorting/boxes_TEST.txt"), "utf8"), "made-up labels\n");
+  assert.equal(fs.readFileSync(path.join(mods, "IcarusFieldKit_BoxSorting/boxes_TEST.txt"), "utf8"), "made-up labels\n");
   assert.match(await mod("Box Sorting").innerText(), /1\.2\.0/);
   assert(!fs.existsSync(path.join(mods, "IcarusDumpBox")), "the copy under the old name is gone");
 
   await mod("Minimap").locator(".switch").click(); await idle();
-  assert(!fs.existsSync(path.join(mods, "IcarusVanillaPlus_Minimap/enabled.txt")));
+  assert(!fs.existsSync(path.join(mods, "IcarusFieldKit_Minimap/enabled.txt")));
 
   await button(mod("Cairn Atlas"), "Versions").click();
   await dialog.locator(".row", { hasText: "1.1.0" }).getByRole("button", { name: "Install" }).click();
@@ -165,6 +165,8 @@ async function openInChromium() {
   assert.match(await mod("Box Sorting").innerText(), /1\.1\.0[\s\S]*Staying here/);
   await button(page, "Check for updates").click(); await idle();
   assert.match(await mod("Box Sorting").innerText(), /1\.1\.0[\s\S]*Staying here/, "it stays after going back");
+  // 1.1.0 is from before the mods were renamed, so the folder has its earlier name again.
+  assert(!fs.existsSync(path.join(mods, "IcarusFieldKit_BoxSorting")));
   assert.equal(fs.readFileSync(path.join(mods, "IcarusVanillaPlus_BoxSorting/boxes_TEST.txt"), "utf8"), "made-up labels\n");
 
   await mod("Box Sorting").getByRole("button", { name: "Release notes" }).click();
@@ -180,7 +182,7 @@ async function openInChromium() {
   assert(await mod("Icon Bar").locator("input").isEnabled() && await button(mod("Box Sorting"), "Update").isDisabled());
   await shot("8-while-running");
   await mod("Icon Bar").locator(".switch").click(); await idle();
-  assert(fs.existsSync(path.join(mods, "IcarusVanillaPlus_ModBar/enabled.txt")));
+  assert(fs.existsSync(path.join(mods, "IcarusFieldKit_ModBar/enabled.txt")));
   await mod("Icon Bar").scrollIntoViewIfNeeded();
   assert.equal(await page.evaluate(() => { scrollTo(0, 9999); return scrollY; }), 0, "only the list scrolls, not the window");
   await shot("7-icon-bar");
@@ -203,7 +205,7 @@ async function openInChromium() {
   await tests.click(); await idle();
   assert.match(await mod("Network Graph").innerText(), /1\.3\.0 test 1[\s\S]*Test version/);
   assert.equal(await mod("Icon Bar").count(), 0);
-  assert(!fs.existsSync(path.join(mods, "IcarusVanillaPlus_ModBar/enabled.txt")));
+  assert(!fs.existsSync(path.join(mods, "IcarusFieldKit_ModBar/enabled.txt")));
   await button(mod("Network Graph"), "Versions").click();
   await dialog.locator(".row", { hasText: "1.2.0" }).getByRole("button", { name: "Go back" }).click();
   await button(dialog, "Go back").click(); await idle();
@@ -220,8 +222,8 @@ async function openInChromium() {
   await shot("6-small-window");
   // A newer manager comes out while this one is open: a button restarts it into the update.
   assert(await page.locator("#restart").isHidden());
-  const own = path.join(kit, "releases/icarus-vanilla-plus-mod-manager.json");
-  const release = tag => fs.writeFileSync(own, JSON.stringify([{ tag_name: tag, assets: [{ name: `IcarusVanillaPlus-${tag}.zip`, browser_download_url: "x", digest: "sha256:0" }] }]));
+  const own = path.join(kit, "releases/icarus-field-kit.json");
+  const release = tag => fs.writeFileSync(own, JSON.stringify([{ tag_name: tag, assets: [{ name: `IcarusFieldKit-${tag}.zip`, browser_download_url: "x", digest: "sha256:0" }] }]));
   if (!app) {
     // A test version of the manager is only offered, and installed from its release notes.
     release("v100.0.0-test.1");

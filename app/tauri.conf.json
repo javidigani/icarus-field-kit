@@ -1,22 +1,22 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Icarus Vanilla+ Mod Manager",
-  "mainBinaryName": "Icarus Vanilla+ Mod Manager",
-  "identifier": "io.github.javidigani.icarus-vanilla-plus-mod-manager",
+  "productName": "Icarus Field Kit",
+  "mainBinaryName": "Icarus Field Kit",
+  "identifier": "io.github.javidigani.icarus-field-kit",
   "build": { "frontendDist": "../ui" },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "create": false, "title": "Icarus Vanilla+ Mod Manager", "width": 1080, "height": 760, "minWidth": 760, "minHeight": 520 }],
+    "windows": [{ "create": false, "title": "Icarus Field Kit", "width": 1080, "height": 760, "minWidth": 760, "minHeight": 520 }],
     "security": { "csp": "default-src 'self'; style-src 'self'; font-src 'self'; connect-src ipc: http://ipc.localhost; frame-src http://sim.localhost" }
   },
   "bundle": {
     "active": true,
     "targets": ["nsis"],
     "icon": ["icons/icon.ico"],
-    "publisher": "Icarus Vanilla+",
-    "homepage": "https://github.com/javidigani/icarus-vanilla-plus-mod-manager",
+    "publisher": "Icarus Field Kit",
+    "homepage": "https://github.com/javidigani/icarus-field-kit",
     "copyright": "Apache License 2.0",
-    "shortDescription": "Icarus Vanilla+ Mod Manager",
+    "shortDescription": "Icarus Field Kit",
     "windows": {
       "nsis": {
         "installMode": "currentUser",
