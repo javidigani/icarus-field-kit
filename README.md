@@ -1,15 +1,17 @@
-# Icarus Vanilla+ Mod Manager
+# Icarus Field Kit
 
 A small Windows app for the Steam game **Icarus** that turns our [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) mods on and off, and keeps them up to date.
 
 ## Install
 
-1. Download [IcarusVanillaPlus-Setup.exe](https://github.com/javidigani/icarus-vanilla-plus-mod-manager/releases/latest/download/IcarusVanillaPlus-Setup.exe) and run it. Windows may warn about an unknown publisher, because the app isn't signed: choose **More info**, then **Run anyway**.
-2. Open **Icarus Vanilla+ Mod Manager** from the Start menu.
+1. Download [IcarusFieldKit-Setup.exe](https://github.com/javidigani/icarus-field-kit/releases/latest/download/IcarusFieldKit-Setup.exe) and run it. Windows may warn about an unknown publisher, because the app isn't signed: choose **More info**, then **Run anyway**.
+2. Open **Icarus Field Kit** from the Start menu.
 
 It installs for your Windows account only, so it doesn't ask for administrator rights. To remove it, use **Settings > Apps > Installed apps**. Your mods stay in the game, so turn them off in the manager first if you don't want them any more.
 
-If you had the version from the zip, run the setup file and then delete the folder you extracted. Your settings carry over. If you'd rather not install anything, the [latest release](https://github.com/javidigani/icarus-vanilla-plus-mod-manager/releases/latest) also has a zip with the same app: extract it into a folder of its own and open `Icarus Vanilla+ Mod Manager.exe`.
+Until version 1.6 this app was called Icarus Vanilla+ Mod Manager. An installed copy updates itself to the new name and keeps your settings.
+
+If you had the version from the zip, run the setup file and then delete the folder you extracted. Your settings carry over. If you'd rather not install anything, the [latest release](https://github.com/javidigani/icarus-field-kit/releases/latest) also has a zip with the same app: extract it into a folder of its own and open `Icarus Field Kit.exe`.
 
 ## What it does
 
@@ -34,24 +36,24 @@ It updates mods and changes versions only while Icarus is closed. It only change
 | Path | What it is |
 | --- | --- |
 | `ue4ss\Mods\<Mod>\mod-manager.json` | The installed version and the files that came with it |
-| `ue4ss\IcarusVanillaPlus\backups` | Copies from before each change: the last 5 per mod, and every copy that was installed by hand. They are for getting files back by hand; the app doesn't offer them |
-| `%LOCALAPPDATA%\io.github.javidigani.icarus-vanilla-plus-mod-manager` | The manager's own settings |
+| `ue4ss\IcarusFieldKit\backups` | Copies from before each change: the last 5 per mod, and every copy that was installed by hand. They are for getting files back by hand; the app doesn't offer them |
+| `%LOCALAPPDATA%\io.github.javidigani.icarus-field-kit` | The manager's own settings |
 
-The mods had other folder names before. A copy under an old name moves to a backup when it is updated, and its saved files get the new name.
+The mods had other folder names before, `IcarusVanillaPlus_<Mod>` the latest. A copy under an old name moves to a backup when it is updated, and its saved files get the new name. Going back to a version from before brings the old folder name back, with the saved files. Backups made under `ue4ss\IcarusVanillaPlus` move to the new folder.
 
 ## What a mod's release needs
 
 - A tag such as `v1.2.0`. Drafts are ignored. A version such as `v1.3.0-test.1`, or any pre-release, only shows for players who show test versions, and is never installed by itself.
 - An experimental mod stays at major version 0, such as `v0.1.0`. It sits under "Experiments", also only for those players. With `v1.0.0` it becomes a standard mod and moves to its own group.
 - Release notes with a `## Changes` section. The app shows only that section, or without one everything except `## Install`, `## Status` and `## SHA-256`.
-- One zip whose name starts with the mod's folder name. It holds that folder, and may have files such as `LICENSE` beside it.
+- One zip whose name starts with the mod's folder name, today's or an earlier one. It holds that folder, and may have files such as `LICENSE` beside it.
 
 GitHub adds the SHA-256 checksum itself. A download that doesn't match it is not installed. The list of mods is in `core/src/catalog.rs`.
 
 ## Releasing the manager
 
 1. Raise `version` in `Cargo.toml`, replace the text in `RELEASE_NOTES.md`, and merge that to main. The app shows those notes once after the update, so sum up what players notice in one to three short points, not change by change. Leave out checksums, install steps and test results. Versions are major.minor.revision: major when something players have stops working, minor for new features, revision for fixes only.
-2. On GitHub, open **Actions > Release** and press **Run workflow**. It builds the installer and the zip, checks both and publishes them right away. Copies that are already out there update themselves the next time they open. They do that from the zip, installed ones too, so a release always needs both files.
+2. On GitHub, open **Actions > Release** and press **Run workflow**. It builds the installer and the zip, checks both and publishes them right away. Copies that are already out there update themselves the next time they open. They do that from the zip, installed ones too, so a release always needs both files. A 1.6 release also has the zip as `IcarusVanillaPlus-v1.6.x.zip`, because the app looks for that name up to 1.5.1.
 
 To let testers try a version first, press **Run workflow** with **Test version** ticked, on any branch. It publishes a pre-release such as `1.5.0-test.1`, which testers with **Show test versions** on install from the manager's release notes.
 
@@ -72,10 +74,10 @@ cargo build -p manager-core --example bridge
 node tests/window.js kit shots                   # needs Playwright
 
 rustup target add x86_64-pc-windows-gnu          # on Linux, with mingw-w64
-cargo build --release -p icarus-vanilla-plus-mod-manager --target x86_64-pc-windows-gnu
+cargo build --release -p icarus-field-kit --target x86_64-pc-windows-gnu
 ```
 
-`npx @tauri-apps/cli@2 build --bundles nsis` makes the installer. An app built on Linux needs `WebView2Loader.dll` next to the exe. The GitHub builds don't. On every pull request, GitHub runs the tests on Windows, installs the real app, uses it in a test kit, its update of itself included, and uninstalls it. `icarus-vanilla-plus-mod-manager.exe --test <test kit>` works on the kit's pretend Icarus folder and pretend releases.
+`npx @tauri-apps/cli@2 build --bundles nsis` makes the installer. An app built on Linux needs `WebView2Loader.dll` next to the exe. The GitHub builds don't. On every pull request, GitHub runs the tests on Windows, installs the real app, uses it in a test kit, its update of itself included, and uninstalls it. It also updates a real 1.5.1 to the new name. `icarus-field-kit.exe --test <test kit>` works on the kit's pretend Icarus folder and pretend releases.
 
 | Folder | What it does |
 | --- | --- |

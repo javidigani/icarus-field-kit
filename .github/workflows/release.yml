@@ -45,23 +45,26 @@ jobs:
       - name: Pack the files
         run: |
           mkdir out
-          cp "target/release/Icarus Vanilla+ Mod Manager.exe" out/
+          cp "target/release/Icarus Field Kit.exe" out/
           cp LICENSE ui/fonts/*-LICENSE.txt ui/lib/*-LICENSE.txt out/
-          # Always the same name, so that releases/latest/download/IcarusVanillaPlus-Setup.exe is the newest one.
-          cp target/release/bundle/nsis/*-setup.exe IcarusVanillaPlus-Setup.exe
-          (cd out && 7z a -tzip "../IcarusVanillaPlus-v$version.zip" .)
+          # Always the same name, so that releases/latest/download/IcarusFieldKit-Setup.exe is the newest one.
+          cp target/release/bundle/nsis/*-setup.exe IcarusFieldKit-Setup.exe
+          (cd out && 7z a -tzip "../IcarusFieldKit-v$version.zip" .)
+          # The Icarus Vanilla+ Mod Manager, up to 1.5.1, only updates itself from a zip with its own
+          # name. Its copies all pass through 1.6, so later versions don't need this.
+          if [[ "$version" == 1.6.* ]]; then cp "IcarusFieldKit-v$version.zip" "IcarusVanillaPlus-v$version.zip"; fi
           # The app shows the same notes after an update.
           tail -n +2 RELEASE_NOTES.md > notes.md
       - name: Check the files
         shell: pwsh
         run: |
           # The app updates itself from the zip, which must hold one program.
-          Expand-Archive "IcarusVanillaPlus-v$env:version.zip" unpacked
+          Expand-Archive "IcarusFieldKit-v$env:version.zip" unpacked
           $programs = @(Get-ChildItem unpacked -Recurse -Filter *.exe)
           if ($programs.Count -ne 1) { throw "The zip holds $($programs.Count) programs" }
-          $run = Start-Process ./IcarusVanillaPlus-Setup.exe "/S" -PassThru -Wait
+          $run = Start-Process ./IcarusFieldKit-Setup.exe "/S" -PassThru -Wait
           if ($run.ExitCode -ne 0) { throw "The setup file failed" }
-          $installed = Get-Item "$env:LOCALAPPDATA\Icarus Vanilla+ Mod Manager\Icarus Vanilla+ Mod Manager.exe"
+          $installed = Get-Item "$env:LOCALAPPDATA\Icarus Field Kit\Icarus Field Kit.exe"
           foreach ($exe in $programs[0], $installed) {
             $found = $exe.VersionInfo.ProductVersion
             if ($found -ne $env:version) { throw "$exe is version $found, not $env:version" }
@@ -73,9 +76,9 @@ jobs:
           for id in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$tag\") | .id"); do
             gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
           done
-          # A draft until both files are up, so that nobody updates to half a release.
-          gh release create "$tag" IcarusVanillaPlus-Setup.exe "IcarusVanillaPlus-$tag.zip" --draft --target "$GITHUB_SHA" \
-            --title "Icarus Vanilla+ Mod Manager $version" --notes-file notes.md
+          # A draft until all files are up, so that nobody updates to half a release.
+          gh release create "$tag" IcarusFieldKit-Setup.exe ./*"-$tag.zip" --draft --target "$GITHUB_SHA" \
+            --title "Icarus Field Kit $version" --notes-file notes.md
           if [[ "$TEST" == true ]]; then
             gh release edit "$tag" --draft=false --prerelease
           else

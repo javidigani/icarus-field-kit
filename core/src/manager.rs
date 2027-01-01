@@ -31,6 +31,8 @@ struct Saved {
     own: Vec<Release>,
     /// When GitHub last answered for every mod.
     checked_at: u64,
+    /// The version that tried to move to its new name with the setup file.
+    moved: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -139,6 +141,14 @@ fn notes() -> &'static str {
     text.split_once('\n').map_or("", |(_, notes)| notes.trim())
 }
 
+/// The first time under a new name: takes over the settings from the folder of the earlier one.
+pub fn take_over(home: &Path, old: &Path) {
+    let file = home.join("settings.json");
+    if file.exists() || !old.join("settings.json").is_file() { return; }
+    let _ = fs::create_dir_all(home);
+    let _ = fs::copy(old.join("settings.json"), file);
+}
+
 impl Manager {
     /// home: where the manager keeps its own settings.
     pub fn new(home: &Path, source: Source) -> Self {
@@ -147,6 +157,13 @@ impl Manager {
         let mut me = Self { file, source, saved, running: game::running, own_checked: false, is_new: false };
         // Versions before 1.2.0 didn't keep `seen`, but those players know the manager already.
         me.is_new = me.saved.seen.is_none() && me.saved.icarus.is_none();
+        // Versions before 1.6.0 knew the mods under their earlier names.
+        for info in catalog::MODS {
+            for old in info.old_folders {
+                if let Some(choice) = me.saved.mods.remove(*old) { me.saved.mods.entry(info.folder.into()).or_insert(choice); }
+                if let Some(checked) = me.saved.checked.remove(*old) { me.saved.checked.entry(info.folder.into()).or_insert(checked); }
+            }
+        }
         // Versions before 1.5.1 didn't keep `passed`.
         for (folder, choice) in me.saved.mods.iter_mut().filter(|(_, c)| c.held && c.passed.is_none()) {
             choice.passed = me.saved.checked.get(folder).and_then(|c| on_offer(&c.releases, false).next()).map(|r| r.version.clone());
@@ -199,7 +216,7 @@ impl Manager {
     /// that the player picked. `exe` is the running program. Returns the new version, which runs once the program is started again.
     pub fn update_self(&self, exe: &Path, wanted: Option<&str>) -> Result<Option<String>> {
         // No answer from GitHub is not worth a warning here: checking the mods will tell.
-        let Ok(releases) = self.source.list(catalog::OWN_REPO, catalog::OWN_ZIP) else { return Ok(None) };
+        let Ok(releases) = self.list_own(".zip") else { return Ok(None) };
         let release = match wanted {
             Some(v) => Some(on_offer(&releases, self.saved.tests).find(|r| r.version == v).ok_or("That version can't be found any more.")?),
             None => on_offer(&releases, false).next().filter(|r| newer(&r.version, OWN_VERSION)),
@@ -208,6 +225,24 @@ impl Manager {
         let zip = self.source.download(&release.url, &release.sha256)?;
         own::replace(exe, &zip)?;
         Ok(Some(release.version.clone()))
+    }
+
+    fn list_own(&self, ending: &str) -> Result<Vec<Release>> {
+        self.source.list(catalog::OWN_REPO, &[catalog::OWN_ZIP, catalog::OLD_OWN_ZIP], ending)
+    }
+
+    /// For a copy that was installed under the manager's earlier name: downloads this version's setup
+    /// file, which moves it to the new name. Each version tries that once, so a setup file that
+    /// doesn't work can't keep the manager from opening.
+    pub fn setup_file(&mut self) -> Result<Option<PathBuf>> {
+        if self.saved.moved.as_deref() == Some(OWN_VERSION) { return Ok(None); }
+        let Some(release) = self.list_own(".exe")?.into_iter().find(|r| r.version == OWN_VERSION) else { return Ok(None) };
+        let setup = self.source.download(&release.url, &release.sha256)?;
+        self.saved.moved = Some(OWN_VERSION.into());
+        self.save()?;
+        let file = self.file.with_file_name("IcarusFieldKit-Setup.exe");
+        fs::write(&file, setup).map_err(why("Could not write the setup file"))?;
+        Ok(Some(file))
     }
 
     /// The manager's newest published version. None: the last check didn't find out.
@@ -222,7 +257,7 @@ impl Manager {
     fn place(&self) -> Result<Place> {
         let ue4ss = self.win64()?.join("ue4ss");
         if !ue4ss.join("Mods").is_dir() { return Err("UE4SS is not installed yet.".into()); }
-        Ok(Place { ue4ss })
+        Ok(Place::open(ue4ss))
     }
 
     /// The Mods folder, when it is safe to change files in it.
@@ -317,10 +352,10 @@ impl Manager {
         self.own_checked = false;
         let failed = |e| format!("Could not check for updates. {e}");
         for info in catalog::MODS {
-            let releases = self.source.list(info.repo, info.folder).map_err(failed)?;
+            let releases = self.source.list(info.repo, &info.names(), ".zip").map_err(failed)?;
             self.saved.checked.insert(info.folder.into(), Checked { releases });
         }
-        let own = self.source.list(catalog::OWN_REPO, catalog::OWN_ZIP).map_err(failed)?;
+        let own = self.list_own(".zip").map_err(failed)?;
         self.saved.own = own;
         self.own_checked = true;
         self.saved.checked_at = now();

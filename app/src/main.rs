@@ -1,7 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! The window. All work happens in manager-core.
-use manager_core::{manager::Manager, own, releases::Source};
+use manager_core::{catalog, manager::{self, Manager}, own, releases::Source};
 use serde_json::{json, Value};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::{ffi::OsString, path::PathBuf, sync::{Arc, Mutex}, time::Duration};
 use tauri::Manager as _;
 
@@ -26,6 +28,12 @@ async fn call(app: tauri::AppHandle, state: tauri::State<'_, Shared>, name: Stri
             "update_self" => {
                 let mut manager = lock();
                 let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+                if let Some(setup) = setup_file(&mut manager, &exe) {
+                    std::process::Command::new(setup).raw_arg(format!("/S /R /ARGS {}", arguments())).spawn()
+                        .map_err(|e| format!("The setup file could not be started: {e}"))?;
+                    app.exit(0);
+                    return Ok(json!({ "restarting": true }));
+                }
                 // Not again right after an update, unless the player asks for it.
                 let asked = args["asked"] == true;
                 if (asked || !updated) && manager.update_self(&exe, args["version"].as_str())?.is_some() {
@@ -39,6 +47,19 @@ async fn call(app: tauri::AppHandle, state: tauri::State<'_, Shared>, name: Stri
             _ => lock().call(&name, &args),
         }
     }).await.map_err(|e| e.to_string())?
+}
+
+/// Only for a copy installed as the "Icarus Vanilla+ Mod Manager". Without the setup file, it
+/// works on under that name, so that is no problem to report.
+fn setup_file(manager: &mut Manager, exe: &std::path::Path) -> Option<PathBuf> {
+    if !own::is_installed_as(exe, catalog::OLD_PRODUCT) { return None; }
+    manager.setup_file().ok().flatten()
+}
+
+/// What this program was started with, for the one that the setup file starts.
+fn arguments() -> String {
+    let args = std::env::args().skip(1).filter(|a| a != UPDATED).map(|a| format!("\"{a}\""));
+    args.chain([UPDATED.to_string()]).collect::<Vec<_>>().join(" ")
 }
 
 fn restart(app: &tauri::AppHandle, exe: PathBuf) -> Result<(), String> {
@@ -94,7 +115,11 @@ fn main() {
             };
             let manager = match test {
                 Some(dir) => Manager::new(&dir.join("manager-settings"), Source::Folder(dir.join("releases"))),
-                None => Manager::new(&app.path().app_local_data_dir()?, Source::GitHub),
+                None => {
+                    let home = app.path().app_local_data_dir()?;
+                    manager::take_over(&home, &home.with_file_name(catalog::OLD_IDENTIFIER));
+                    Manager::new(&home, Source::GitHub)
+                }
             };
             app.manage(Shared { manager: Arc::new(Mutex::new(manager)), updated });
             window.build()?; // after the manager is there, because the window asks for it at once

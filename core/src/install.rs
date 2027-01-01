@@ -4,8 +4,11 @@
 //!
 //! ue4ss/Mods/<Folder>/mod-manager.json   which version is installed, and which files came with it
 //! ue4ss/Mods/<Folder>_*                  files the mod saves beside its folder
-//! ue4ss/IcarusVanillaPlus/backups/<Folder>/<id>/{info.json, mod/, kept/}
-use crate::{catalog::ModInfo, releases, switch, why, Result};
+//! ue4ss/IcarusFieldKit/backups/<Folder>/<id>/{info.json, mod/, kept/}
+//!
+//! A mod's folder can still have one of its earlier names, and so can the one in a zip. Whichever
+//! version is installed, its folder and the saved files end up under the name that version uses.
+use crate::{catalog::{self, ModInfo}, releases, switch, why, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
@@ -46,15 +49,28 @@ pub fn now() -> u64 {
 pub struct Place { pub ue4ss: PathBuf }
 
 impl Place {
+    /// Takes over the manager's own folder from before it was renamed, with the backups in it.
+    pub fn open(ue4ss: PathBuf) -> Self {
+        let me = Place { ue4ss };
+        let old = me.ue4ss.join("IcarusVanillaPlus");
+        if old.is_dir() && !me.own().exists() && fs::rename(&old, me.own()).is_ok() {
+            for info in catalog::MODS {
+                for name in info.old_folders {
+                    let _ = fs::rename(me.own().join("backups").join(name), me.backups_of(info));
+                }
+            }
+        }
+        me
+    }
     pub fn mods(&self) -> PathBuf { self.ue4ss.join("Mods") }
-    fn own(&self) -> PathBuf { self.ue4ss.join("IcarusVanillaPlus") }
+    fn own(&self) -> PathBuf { self.ue4ss.join("IcarusFieldKit") }
     fn backups_of(&self, info: &ModInfo) -> PathBuf { self.own().join("backups").join(info.folder) }
 
     fn has(&self, folder: &str) -> bool { !folder.is_empty() && self.mods().join(folder).join("Scripts/main.lua").is_file() }
 
-    /// The folder the mod is in now: under its name, or else under its name from before the rename.
+    /// The folder the mod is in now: under its name, or else under one from before it was renamed.
     pub fn folder(&self, info: &ModInfo) -> Option<&'static str> {
-        [info.folder, info.old_folder].into_iter().find(|f| self.has(f))
+        info.names().into_iter().find(|f| self.has(f))
     }
     pub fn marker(&self, folder: &str) -> Option<Marker> { read_marker(&self.mods().join(folder)) }
 
@@ -89,8 +105,8 @@ impl Place {
 
     pub fn install(&self, info: &ModInfo, version: &str, zip: &[u8]) -> Result<()> {
         let staging = self.staging()?;
-        let files = unpack(zip, info.folder, &staging)?;
-        let new = staging.join(info.folder);
+        let (target, files) = unpack(zip, &info.names(), &staging)?;
+        let new = staging.join(target);
         if let Some(current) = self.folder(info) {
             let old = self.mods().join(current);
             for file in player_files(&old)? {
@@ -106,38 +122,38 @@ impl Place {
         write_json(&new.join(MARKER), &marker)?;
         // A published version may not be able to read what a newer test version saved.
         let older = current.as_ref().is_some_and(|m| releases::version(version) < releases::version(&m.version));
-        let then = match before { Some(id) if was_test && !test(version) && older => self.saved_then(info, &id)?, _ => None };
-        self.swap(info, info.folder, &new)?;
+        let then = match before { Some(id) if was_test && !test(version) && older => self.saved_then(info, &id, target)?, _ => None };
+        self.swap(info, target, &new)?;
         if test(version) && !was_test && folder.is_some() {
             marker.before = self.backups(info).into_iter().find(|b| Some(b.folder.as_str()) == folder).map(|b| b.id);
-            write_json(&self.mods().join(info.folder).join(MARKER), &marker)?;
+            write_json(&self.mods().join(target).join(MARKER), &marker)?;
         }
         if let Some(files) = then {
             let failed = "The published version is in place, but its saved files could not all be put back";
-            for file in self.kept(info.folder)? { fs::remove_file(file).map_err(why(failed))?; }
+            for file in self.kept(target)? { fs::remove_file(file).map_err(why(failed))?; }
             for (name, bytes) in files { fs::write(self.mods().join(name), bytes).map_err(why(failed))?; }
         }
         Ok(())
     }
 
-    /// The saved files in a backup, under the names that the mod uses now. None: the backup is gone.
-    fn saved_then(&self, info: &ModInfo, id: &str) -> Result<Option<Vec<(String, Vec<u8>)>>> {
+    /// The saved files in a backup, under the names that the folder `target` uses. None: the backup is gone.
+    fn saved_then(&self, info: &ModInfo, id: &str, target: &str) -> Result<Option<Vec<(String, Vec<u8>)>>> {
         let Some(backup) = self.backups(info).into_iter().find(|b| b.id == id) else { return Ok(None) };
         let kept = self.backups_of(info).join(id).join("kept");
         let files = all_files(&kept)?.into_iter().map(|file| {
             let bytes = fs::read(kept.join(&file)).map_err(why("Could not read the saved files"))?;
-            Ok((format!("{}{}", info.folder, file.strip_prefix(&backup.folder).unwrap_or(&file)), bytes))
+            Ok((format!("{target}{}", file.strip_prefix(&backup.folder).unwrap_or(&file)), bytes))
         }).collect::<Result<_>>()?;
         Ok(Some(files))
     }
 
     /// Puts `new` in place as the folder `target`, and keeps the mod on or off as it was. A new mod
-    /// starts on. Copies under the mod's other name move out too, or UE4SS would run both.
+    /// starts on. Copies under the mod's other names move out too, or UE4SS would run both.
     fn swap(&self, info: &ModInfo, target: &'static str, new: &Path) -> Result<()> {
         let mods = self.mods();
         // An empty folder can stay behind when another program has it open.
-        let there: Vec<&str> = [info.folder, info.old_folder].into_iter()
-            .filter(|f| !f.is_empty() && all_files(&mods.join(f)).map_or(mods.join(f).exists(), |files| !files.is_empty())).collect();
+        let there: Vec<&str> = info.names().into_iter()
+            .filter(|f| all_files(&mods.join(f)).map_or(mods.join(f).exists(), |files| !files.is_empty())).collect();
         let on = there.is_empty() || there.iter().any(|f| switch::is_on(&mods, f));
         let mut moved: Vec<(&str, PathBuf)> = Vec::new();
         let placed = (|| {
@@ -153,15 +169,13 @@ impl Place {
             return Err(format!("{e}. Nothing was changed."));
         }
         for other in there.iter().filter(|f| **f != target) { switch::set(&mods, other, false)?; }
-        for other in [info.folder, info.old_folder] {
-            if !other.is_empty() && other != target { self.rename_kept(info, other, target)?; }
-        }
+        for other in info.names().into_iter().filter(|f| *f != target) { self.rename_kept(info, other, target)?; }
         switch::set(&mods, target, on)?;
         self.prune(info);
         Ok(())
     }
 
-    /// Gives saved files from under the mod's other name the name its code now looks for. A file
+    /// Gives saved files from under one of the mod's other names the name its code now looks for. A file
     /// that already has that name wins, and the other one is kept in the manager's folder.
     fn rename_kept(&self, info: &ModInfo, other: &str, target: &str) -> Result<()> {
         for file in self.kept(other)? {
@@ -325,19 +339,25 @@ fn unpack_all(zip: &[u8], to: &Path) -> Result<()> {
     unpack_with(zip, |path| Ok(Some(to.join(path))))
 }
 
-/// A mod's zip holds its folder, and may have files such as LICENSE beside it, which are skipped.
-fn unpack(zip: &[u8], folder: &str, to: &Path) -> Result<BTreeSet<String>> {
+/// A mod's zip holds its folder, under one of its names, and may have files such as LICENSE beside it,
+/// which are skipped. Returns the folder's name and its files.
+fn unpack(zip: &[u8], names: &[&'static str], to: &Path) -> Result<(&'static str, BTreeSet<String>)> {
     let mut files = BTreeSet::new();
+    let mut folder = None;
     unpack_with(zip, |path| {
         let parts: Vec<String> = path.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
         if parts.len() == 1 { return Ok(None); }
-        if parts[0] != folder { return Err(format!("The zip holds more than {folder}, so it was not installed.")); }
+        let name = names.iter().copied().find(|n| *n == parts[0]);
+        if name.is_none() || *folder.get_or_insert(name) != name {
+            return Err(format!("The zip holds more than {}, so it was not installed.", names[0]));
+        }
         files.insert(parts[1..].join("/"));
         Ok(Some(to.join(path)))
     })?;
-    if !files.contains("Scripts/main.lua") { return Err(format!("The zip doesn't hold {folder}.")); }
+    let folder = folder.flatten().filter(|_| files.contains("Scripts/main.lua"))
+        .ok_or_else(|| format!("The zip doesn't hold {}.", names[0]))?;
     files.remove(FLAG);
-    Ok(files)
+    Ok((folder, files))
 }
 
 #[cfg(test)]

@@ -33,9 +33,10 @@ jobs:
           npx -y @tauri-apps/cli@2 build --bundles nsis
           mkdir -p try/newer
           cp target/release/bundle/nsis/*-setup.exe try/setup.exe
+          cp "target/release/Icarus Field Kit.exe" try/this.exe
           sed -i 's/^version = ".*"/version = "99.0.0"/' Cargo.toml
-          cargo build --release -p icarus-vanilla-plus-mod-manager
-          cp target/release/icarus-vanilla-plus-mod-manager.exe try/newer/
+          cargo build --release -p icarus-field-kit
+          cp target/release/icarus-field-kit.exe try/newer/
       - uses: actions/cache/save@v4
         with:
           path: |
@@ -45,16 +46,23 @@ jobs:
       - name: Make the test kit
         run: |
           for mod in minimap cairn-atlas box-sorting bench-fetch orbital-notepad upkeep-board network-graph mod-bar; do
+            # The repos' names from before they were renamed still work.
             git clone -q "https://github.com/javidigani/icarus-vanilla-plus-$mod" "try/repos/$mod"
           done
           curl -sfL -o try/UE4SS_v4.0.0.zip https://github.com/UE4SS-RE/RE-UE4SS/releases/download/v4.0.0/UE4SS_v4.0.0.zip
-          python tools/make_test_kit.py try/repos try/UE4SS_v4.0.0.zip try/kit try/newer/icarus-vanilla-plus-mod-manager.exe 99.0.0
+          python tools/make_test_kit.py try/repos try/UE4SS_v4.0.0.zip try/kit try/newer/icarus-field-kit.exe 99.0.0
+          version=$(git show HEAD:Cargo.toml | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)
+          python tools/make_test_kit.py try/repos try/UE4SS_v4.0.0.zip try/kit-before try/this.exe "$version" try/setup.exe
+          curl -sfL -o try/setup-1.5.1.exe https://github.com/javidigani/icarus-vanilla-plus-mod-manager/releases/download/v1.5.1/IcarusVanillaPlus-Setup.exe
       - name: Install it, use it and uninstall it
         shell: pwsh
         run: |
           mkdir try/shots
           npm install --no-save --no-package-lock playwright
           ./tests/installed.ps1 try/setup.exe try/kit try/shots 99.0.0
+      - name: Update from the last version under the earlier name
+        shell: pwsh
+        run: ./tests/renamed.ps1 try/setup-1.5.1.exe try/kit-before
       - name: Show what was on the screen
         if: failure()
         shell: pwsh

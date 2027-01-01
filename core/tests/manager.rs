@@ -1,8 +1,8 @@
-use manager_core::{catalog, game, install::{Backup, Place}, manager::Manager, releases::{parse, Source}, switch};
+use manager_core::{catalog, game, install::{Backup, Place}, manager::{take_over, Manager}, releases::{parse, Source}, switch};
 use sha2::{Digest, Sha256};
 use std::{fs, io::Write, path::{Path, PathBuf}, sync::atomic::{AtomicU32, Ordering}};
 
-const BOX: &str = "IcarusVanillaPlus_BoxSorting";
+const BOX: &str = "IcarusFieldKit_BoxSorting";
 static N: AtomicU32 = AtomicU32::new(0);
 
 fn zip(files: &[(&str, &str)]) -> Vec<u8> {
@@ -32,17 +32,21 @@ impl World {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
     }
-    fn release_zip(&mut self, v: &str, bytes: Vec<u8>, sha: Option<String>) {
-        let name = format!("{BOX}-{v}.zip");
+    fn release_zip(&mut self, v: &str, bytes: Vec<u8>, sha: Option<String>) { self.release_file(BOX, v, bytes, sha) }
+    fn release_file(&mut self, folder: &str, v: &str, bytes: Vec<u8>, sha: Option<String>) {
+        let name = format!("{folder}-{v}.zip");
         let sha = sha.unwrap_or_else(|| Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect());
         fs::write(self.root.join("releases").join(&name), bytes).unwrap();
         self.releases.push(format!(r#"{{"tag_name":"{v}","published_at":"2026-12-29T00:00:00Z","body":"n","assets":[{{"name":"{name}","browser_download_url":"{name}","digest":"sha256:{sha}"}}]}}"#));
-        fs::write(self.root.join("releases/icarus-vanilla-plus-box-sorting.json"), format!("[{}]", self.releases.join(","))).unwrap();
+        fs::write(self.root.join("releases/icarus-field-kit-box-sorting.json"), format!("[{}]", self.releases.join(","))).unwrap();
     }
-    fn release(&mut self, v: &str) {
+    fn release(&mut self, v: &str) { self.release_as(BOX, v); }
+    /// As from before or after the mod was renamed.
+    fn release_as(&mut self, folder: &str, v: &str) {
         let main = format!("code {v}");
-        let own = format!("{BOX}/Scripts/only_{v}.lua");
-        self.release_zip(v, zip(&[("LICENSE", "x"), (&format!("{BOX}/Scripts/main.lua"), &main), (&own, ""), (&format!("{BOX}/enabled.txt"), "")]), None);
+        let own = format!("{folder}/Scripts/only_{v}.lua");
+        let bytes = zip(&[("LICENSE", "x"), (&format!("{folder}/Scripts/main.lua"), &main), (&own, ""), (&format!("{folder}/enabled.txt"), "")]);
+        self.release_file(folder, v, bytes, None);
     }
     fn manager(&self) -> Manager {
         let mut m = Manager::new(&self.root.join("home"), Source::Folder(self.root.join("releases"))).with_running(|| Ok(false));
@@ -126,21 +130,21 @@ fn takes_over_a_copy_installed_by_hand() {
     assert_eq!(w.read(&format!("{BOX}/boxes_A.txt")), "labels");
     let hand = &backups(&w)[0];
     assert_eq!(hand.version, None);
-    let kept = format!("../IcarusVanillaPlus/backups/{BOX}/{}/mod/Scripts/main.lua", hand.id);
+    let kept = format!("../IcarusFieldKit/backups/{BOX}/{}/mod/Scripts/main.lua", hand.id);
     assert_eq!(w.read(&kept), "by hand");
 }
 
 #[test]
 fn off_clears_both_switches_and_survives_an_update() {
     let mut w = World::new();
-    let list = "Other : 1\r\nIcarusVanillaPlus_BoxSorting : 1\r\n\r\n; Built-in keybinds, do not move up!\r\nKeybinds : 1\r\n";
+    let list = "Other : 1\r\nIcarusFieldKit_BoxSorting : 1\r\n\r\n; Built-in keybinds, do not move up!\r\nKeybinds : 1\r\n";
     w.write("mods.txt", list);
     w.release("v1.1.0");
     let mut m = w.manager();
     m.install(BOX, None).unwrap();
     m.set_on(BOX, false).unwrap();
     assert!(!switch::is_on(&w.mods(), BOX));
-    assert_eq!(w.read("mods.txt"), list.replace("IcarusVanillaPlus_BoxSorting : 1", "IcarusVanillaPlus_BoxSorting : 0"));
+    assert_eq!(w.read("mods.txt"), list.replace("IcarusFieldKit_BoxSorting : 1", "IcarusFieldKit_BoxSorting : 0"));
     w.release("v1.2.0");
     m.check().unwrap();
     m.install(BOX, None).unwrap();
@@ -157,7 +161,7 @@ fn refuses_bad_zips_and_a_running_game() {
     m.install(BOX, None).unwrap();
     let main = format!("{BOX}/Scripts/main.lua");
     w.release_zip("v1.2.0", zip(&[(&main, "x")]), Some("0".repeat(64)));
-    w.release_zip("v1.3.0", zip(&[(&main, "x"), ("IcarusVanillaPlus_BoxSorting/../../evil.lua", "x")]), None);
+    w.release_zip("v1.3.0", zip(&[(&main, "x"), ("IcarusFieldKit_BoxSorting/../../evil.lua", "x")]), None);
     w.release_zip("v1.4.0", zip(&[(&main, "x"), ("Other/Scripts/main.lua", "x")]), None);
     m.check().unwrap();
     for v in ["1.2.0", "1.3.0", "1.4.0"] {
@@ -201,10 +205,10 @@ fn keeps_five_backups_and_every_hand_copy() {
 
 #[test]
 fn reads_github_releases() {
-    let json = r#"[{"tag_name":"v0.9.0","assets":[{"name":"IcarusVanillaPlus_BoxSorting-v0.9.0.zip","browser_download_url":"u","digest":"sha256:AB"}]},
-      {"tag_name":"v0.10.0","body":null,"assets":[{"name":"IcarusVanillaPlus_BoxSorting-v0.10.0.zip","browser_download_url":"u","digest":"sha256:cd"}]},
-      {"tag_name":"v0.11.0","draft":true,"assets":[]},{"tag_name":"v0.12.0","assets":[{"name":"IcarusVanillaPlus_BoxSorting.zip","browser_download_url":"u","digest":null}]}]"#;
-    let v: Vec<_> = parse(json, BOX).unwrap().into_iter().map(|r| r.version).collect();
+    let json = r#"[{"tag_name":"v0.9.0","assets":[{"name":"IcarusFieldKit_BoxSorting-v0.9.0.zip","browser_download_url":"u","digest":"sha256:AB"}]},
+      {"tag_name":"v0.10.0","body":null,"assets":[{"name":"IcarusFieldKit_BoxSorting-v0.10.0.zip","browser_download_url":"u","digest":"sha256:cd"}]},
+      {"tag_name":"v0.11.0","draft":true,"assets":[]},{"tag_name":"v0.12.0","assets":[{"name":"IcarusFieldKit_BoxSorting.zip","browser_download_url":"u","digest":null}]}]"#;
+    let v: Vec<_> = parse(json, &[BOX], ".zip").unwrap().into_iter().map(|r| r.version).collect();
     assert_eq!(v, ["0.10.0", "0.9.0"]);
 }
 
@@ -276,8 +280,8 @@ fn every_mod_is_in_one_group() {
 fn own_release(w: &World, version: &str, bytes: Vec<u8>) {
     let sha: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
     fs::write(w.root.join("releases/own.zip"), bytes).unwrap();
-    fs::write(w.root.join("releases/icarus-vanilla-plus-mod-manager.json"), format!(
-        r#"[{{"tag_name":"{version}","assets":[{{"name":"IcarusVanillaPlus-{version}.zip","browser_download_url":"own.zip","digest":"sha256:{sha}"}}]}}]"#)).unwrap();
+    fs::write(w.root.join("releases/icarus-field-kit.json"), format!(
+        r#"[{{"tag_name":"{version}","assets":[{{"name":"IcarusFieldKit-{version}.zip","browser_download_url":"own.zip","digest":"sha256:{sha}"}}]}}]"#)).unwrap();
 }
 
 #[test]
@@ -309,7 +313,7 @@ fn updates_itself() {
 #[test]
 fn moves_a_mod_from_its_old_name() {
     use catalog::ModInfo;
-    let info = ModInfo { folder: "New_Box", old_folder: "OldBox", repo: "", name: "", about: "", key: "", server: false, simulation: "" };
+    let info = ModInfo { folder: "New_Box", old_folders: &["OldBox"], repo: "", name: "", about: "", key: "", server: false, simulation: "" };
     let w = World::new();
     let place = Place { ue4ss: w.mods().parent().unwrap().into() };
     let new = zip(&[("New_Box/Scripts/main.lua", "new code"), ("New_Box/enabled.txt", "")]);
@@ -348,7 +352,7 @@ fn a_check_without_releases_counts_and_one_without_an_answer_does_not() {
     let mut m = w.manager();
     let first = m.view().checked_at;
     assert!(first > 0);
-    fs::write(w.root.join("releases/icarus-vanilla-plus-minimap.json"), "no answer").unwrap();
+    fs::write(w.root.join("releases/icarus-field-kit-minimap.json"), "no answer").unwrap();
     std::thread::sleep(std::time::Duration::from_millis(1100));
     assert!(m.check().unwrap_err().starts_with("Could not check for updates."));
     assert_eq!(m.view().checked_at, first);
@@ -358,7 +362,7 @@ fn a_check_without_releases_counts_and_one_without_an_answer_does_not() {
 fn opens_only_web_links() {
     let mut m = World::new().manager();
     let mut open = |url: &str| m.call("open", &serde_json::json!({ "url": url }));
-    assert!(open("https://github.com/javidigani/icarus-vanilla-plus-minimap#readme").is_ok());
+    assert!(open("https://github.com/javidigani/icarus-field-kit-minimap#readme").is_ok());
     for bad in ["", "http://a.b", "file:///C:/a.exe", "C:\\a.exe", "https://a.b\" & calc"] { assert!(open(bad).is_err(), "{bad}"); }
 }
 
@@ -416,7 +420,7 @@ fn says_whether_the_manager_is_the_newest() {
     assert_eq!(own(&m), (Some("99.0.0".into()), true));
     assert_eq!(m.view().own_releases[0].version, "99.0.0");
     // Not known after a check without an answer.
-    fs::write(w.root.join("releases/icarus-vanilla-plus-mod-manager.json"), "no answer").unwrap();
+    fs::write(w.root.join("releases/icarus-field-kit.json"), "no answer").unwrap();
     assert!(m.check().is_err());
     assert_eq!(own(&m), (None, false));
 }
@@ -635,4 +639,100 @@ fn keeps_the_settings_of_earlier_versions() {
     fs::write(&file, saved.to_string()).unwrap();
     let m = Manager::new(&w.root.join("home"), Source::Folder(w.root.join("releases"))).with_running(|| Ok(false));
     assert!(m.view().icarus.is_some());
+}
+
+const BEFORE: &str = "IcarusVanillaPlus_BoxSorting";
+
+/// A player of 1.5.1, with the mod and its saved files under the name from then.
+#[test]
+fn moves_everything_from_the_vanilla_plus_names() {
+    let mut w = World::new();
+    w.release_as(BEFORE, "v1.1.0");
+    w.write(&format!("{BEFORE}/Scripts/main.lua"), "code v1.1.0");
+    w.write(&format!("{BEFORE}/mod-manager.json"), r#"{"version":"1.1.0","files":["Scripts/main.lua"]}"#);
+    w.write(&format!("{BEFORE}/in_folder.txt"), "mine");
+    w.write(&format!("{BEFORE}_boxes_A.txt"), "labels");
+    w.write("IcarusDumpBox_boxes_B.txt", "older labels");
+    w.write("IcarusVanillaPlus_menu.txt", "KEY = G");
+    w.write("mods.txt", &format!("{BEFORE} : 1\nKeybinds : 1\n"));
+    let own = w.mods().parent().unwrap().join("IcarusVanillaPlus/backups").join(BEFORE).join("1-0-by-hand");
+    fs::create_dir_all(own.join("mod")).unwrap();
+    fs::write(own.join("info.json"), r#"{"id":"1-0-by-hand","version":null,"at":1,"folder":"IcarusDumpBox"}"#).unwrap();
+    fs::create_dir_all(w.root.join("old home")).unwrap();
+    fs::write(w.root.join("old home/settings.json"), serde_json::json!({ "confirmed": w.root.join("Icarus"), "seen": "1.5.1",
+        "auto": true, "mods": { BEFORE: { "auto": false } } }).to_string()).unwrap();
+
+    take_over(&w.root.join("home"), &w.root.join("old home"));
+    let mut m = Manager::new(&w.root.join("home"), Source::Folder(w.root.join("releases"))).with_running(|| Ok(false));
+    m.check().unwrap();
+    let v = the_box(&m);
+    assert!(m.view().news.is_some() && m.view().auto && v.auto == Some(false), "the settings came along");
+    assert_eq!((v.state, v.version.as_deref(), v.on, v.update), ("managed", Some("1.1.0"), true, false));
+    assert_eq!(backups(&w).len(), 1);
+
+    // Still usable under the name from before, until there is a version with the new one.
+    m.set_on(BOX, false).unwrap();
+    assert_eq!(w.read("mods.txt"), format!("{BEFORE} : 0\nKeybinds : 1\n"));
+    m.set_on(BOX, true).unwrap();
+    w.release("v1.2.0");
+    m.check().unwrap();
+    m.set_auto(BOX, None).unwrap();
+    assert_eq!(m.auto_update().0, ["Box Sorting"]);
+    let v = the_box(&m);
+    assert_eq!((v.version.as_deref(), v.on), (Some("1.2.0"), true));
+    assert_eq!(w.read(&format!("{BOX}/in_folder.txt")), "mine");
+    assert_eq!(w.read(&format!("{BOX}_boxes_A.txt")), "labels");
+    assert_eq!(w.read(&format!("{BOX}_boxes_B.txt")), "older labels");
+    assert_eq!(w.read("IcarusVanillaPlus_menu.txt"), "KEY = G", "belongs to no single mod");
+    let left: Vec<_> = fs::read_dir(w.mods()).unwrap().flatten().map(|e| e.file_name().into_string().unwrap())
+        .filter(|n| n.starts_with(BEFORE) || n.starts_with("IcarusDumpBox")).collect();
+    assert!(left.is_empty(), "{left:?}");
+    assert_eq!(backups(&w).len(), 2);
+
+    // Back to a version from before the rename, and forward again.
+    w.write(&format!("{BOX}_boxes_A.txt"), "newer labels");
+    m.install(BOX, Some("1.1.0")).unwrap();
+    assert!(!w.mods().join(BOX).exists() && the_box(&m).on);
+    assert_eq!(w.read(&format!("{BEFORE}/Scripts/main.lua")), "code v1.1.0");
+    assert_eq!(w.read(&format!("{BEFORE}_boxes_A.txt")), "newer labels");
+    m.install(BOX, None).unwrap();
+    assert!(!w.mods().join(BEFORE).exists() && the_box(&m).on);
+    assert_eq!(w.read(&format!("{BOX}_boxes_A.txt")), "newer labels");
+}
+
+#[test]
+fn settings_are_only_taken_over_once() {
+    let w = World::new();
+    let (home, old) = (w.root.join("home"), w.root.join("old home"));
+    take_over(&home, &old);
+    assert!(!home.exists());
+    fs::create_dir_all(&old).unwrap();
+    fs::write(old.join("settings.json"), "old").unwrap();
+    take_over(&home, &old);
+    fs::write(home.join("settings.json"), "new").unwrap();
+    take_over(&home, &old);
+    assert_eq!(fs::read_to_string(home.join("settings.json")).unwrap(), "new");
+}
+
+#[test]
+fn tries_the_setup_file_once() {
+    let w = World::new();
+    assert_eq!(w.manager().setup_file(), Ok(None), "no release");
+    let version = env!("CARGO_PKG_VERSION");
+    let sha: String = Sha256::digest(b"setup").iter().map(|b| format!("{b:02x}")).collect();
+    fs::write(w.root.join("releases/IcarusFieldKit-Setup.exe"), "setup").unwrap();
+    fs::write(w.root.join("releases/icarus-field-kit.json"), format!(
+        r#"[{{"tag_name":"v{version}","assets":[{{"name":"IcarusFieldKit-Setup.exe","browser_download_url":"IcarusFieldKit-Setup.exe","digest":"sha256:{sha}"}}]}}]"#)).unwrap();
+    let file = w.manager().setup_file().unwrap().unwrap();
+    assert_eq!(fs::read_to_string(file).unwrap(), "setup");
+    assert_eq!(w.manager().setup_file(), Ok(None));
+}
+
+/// Needs the network. Copies from before the repos were renamed still ask for them under the old
+/// names, and GitHub sends them on.
+#[test]
+#[ignore]
+fn finds_releases_through_a_repo_s_old_name() {
+    let found = Source::GitHub.list("icarus-minimap", &["IcarusVanillaPlus_Minimap"], ".zip").unwrap();
+    assert!(found.iter().any(|r| r.version == "1.2.0"));
 }

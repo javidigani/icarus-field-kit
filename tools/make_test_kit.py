@@ -1,22 +1,24 @@
 """Builds a folder to try the manager in: a pretend Icarus folder and pretend releases.
 
-python3 tools/make_test_kit.py <folder with the mod repos> <UE4SS_v4.0.0.zip> <output folder> [<newer app.exe> <its version>]
+python3 tools/make_test_kit.py <folder with the mod repos> <UE4SS_v4.0.0.zip> <output folder> [<newer app.exe> <its version> [<its setup.exe>]]
 
-Releases 1.1.0 and 1.2.0 both hold the real mod, from the repo's vanilla-plus-names branch, or from
-main once that is merged.
-With a newer app, the kit also has a pretend release of the manager, to try how it updates itself. The version numbers are made up and nothing is published.
+Release 1.1.0 holds the real mod as it was in v1.0.0, under its earlier name. Release 1.2.0 holds the one
+from the repo's field-kit branch, or from main once that is merged.
+With a newer app, the kit also has a pretend release of the manager, to try how it updates itself.
+With its setup file too, that release also has what the Icarus Vanilla+ Mod Manager looks for. The
+version numbers are made up and nothing is published.
 """
 import hashlib, io, json, pathlib, shutil, subprocess, sys, zipfile
 
 MODS = {
-    "minimap": "IcarusVanillaPlus_Minimap",
-    "cairn-atlas": "IcarusVanillaPlus_CairnAtlas",
-    "box-sorting": "IcarusVanillaPlus_BoxSorting",
-    "orbital-notepad": "IcarusVanillaPlus_OrbitalNotepad",
-    "upkeep-board": "IcarusVanillaPlus_UpkeepBoard",
-    "network-graph": "IcarusVanillaPlus_NetworkGraph",
-    "bench-fetch": "IcarusVanillaPlus_BenchFetch",
-    "mod-bar": "IcarusVanillaPlus_ModBar",
+    "minimap": "IcarusFieldKit_Minimap",
+    "cairn-atlas": "IcarusFieldKit_CairnAtlas",
+    "box-sorting": "IcarusFieldKit_BoxSorting",
+    "orbital-notepad": "IcarusFieldKit_OrbitalNotepad",
+    "upkeep-board": "IcarusFieldKit_UpkeepBoard",
+    "network-graph": "IcarusFieldKit_NetworkGraph",
+    "bench-fetch": "IcarusFieldKit_BenchFetch",
+    "mod-bar": "IcarusFieldKit_ModBar",
 }
 # The last box sorting under its old folder name, for the copy that was installed by hand.
 OLD_BOX = ("953e2dd37ce3ab0382fb8d6fb0e3a860b18c3043", "IcarusDumpBox")
@@ -29,7 +31,7 @@ NOTES = """A pretend release of the kit.
 ### Fixed
 
 - One thing for **labels** &amp; lists
-- Another thing, see the [README](https://github.com/javidigani/icarus-vanilla-plus-mod-manager#readme)
+- Another thing, see the [README](https://github.com/javidigani/icarus-field-kit#readme)
 
 Extract it into `Mods\\`.<!-- not shown --><img src="x" onerror="alert(1)">
 
@@ -71,25 +73,34 @@ def main():
     shutil.copy(ue4ss, releases)
     for name, folder in MODS.items():
         listed = []
-        branch = "origin/vanilla-plus-names" if has(repos / name, "origin/vanilla-plus-names") else "origin/main"
+        branch = "origin/field-kit" if has(repos / name, "origin/field-kit") else "origin/main"
         # The icon bar stands in for an experimental mod, and the network graph has a test version.
         versions = ("0.2.0", "0.1.0") if name.endswith("mod-bar") else ("1.3.0-test.1", "1.2.0", "1.1.0") if name.endswith("network-graph") else ("1.2.0", "1.1.0")
         for version in versions:
-            data, file = branch_zip(repos / name, branch, folder), f"{folder}-v{version}.zip"
+            before = version in ("1.1.0", "0.1.0")
+            inside = folder.replace("IcarusFieldKit", "IcarusVanillaPlus") if before else folder
+            data, file = branch_zip(repos / name, "v1.0.0" if before else branch, inside), f"{inside}-v{version}.zip"
             (releases / file).write_bytes(data)
             listed.append({"tag_name": f"v{version}", "published_at": "2026-12-29T00:00:00Z", "body": NOTES,
                            "assets": [{"name": file, "browser_download_url": file,
                                        "digest": "sha256:" + hashlib.sha256(data).hexdigest()}]})
-        (releases / f"icarus-vanilla-plus-{name}.json").write_text(json.dumps(listed, indent=1))
+        (releases / f"icarus-field-kit-{name}.json").write_text(json.dumps(listed, indent=1))
     if len(sys.argv) > 5:
         app, version = pathlib.Path(sys.argv[4]), sys.argv[5]
-        file = releases / f"IcarusVanillaPlus-v{version}.zip"
+        file = releases / f"IcarusFieldKit-v{version}.zip"
         with zipfile.ZipFile(file, "w", zipfile.ZIP_DEFLATED) as z:
             for part in [app, *app.parent.glob("WebView2Loader.dll")]:
                 z.write(part, part.name)
-        (releases / "icarus-vanilla-plus-mod-manager.json").write_text(json.dumps([{
-            "tag_name": f"v{version}", "assets": [{"name": file.name, "browser_download_url": file.name,
-                                                    "digest": "sha256:" + hashlib.sha256(file.read_bytes()).hexdigest()}]}]))
+        files, repos_of_it = [file], ["icarus-field-kit"]
+        if len(sys.argv) > 6:
+            files += [releases / "IcarusFieldKit-Setup.exe", releases / f"IcarusVanillaPlus-v{version}.zip"]
+            shutil.copy(sys.argv[6], files[1])
+            shutil.copy(file, files[2])
+            repos_of_it.append("icarus-vanilla-plus-mod-manager")
+        listed = [{"tag_name": f"v{version}", "assets": [{"name": f.name, "browser_download_url": f.name,
+                   "digest": "sha256:" + hashlib.sha256(f.read_bytes()).hexdigest()} for f in files]}]
+        for repo in repos_of_it:
+            (releases / f"{repo}.json").write_text(json.dumps(listed))
     # UE4SS, and one mod installed by hand with labels in its own folder, as on a PC that had it before.
     with zipfile.ZipFile(ue4ss) as z:
         z.extractall(win64)
