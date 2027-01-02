@@ -33,9 +33,12 @@ It updates mods and changes versions only while Icarus is closed. It only change
 
 ## What we count
 
-When the app opens, it downloads one small file from this repo, [the list of newest versions](https://github.com/javidigani/icarus-field-kit/releases/tag/version-list). GitHub counts downloads, so that tells us how often the app is opened. We also look at GitHub's download counts of the app and the mods, and save the totals once a day.
+- **Openings by country.** When the app opens, it gets [the list of newest versions](https://github.com/javidigani/icarus-field-kit/releases/tag/version-list) through a small service of ours on Cloudflare. That adds one to the day's total for the country the request came from, such as "January 2, Germany, 14".
+- **Downloads.** A few times a day, we save GitHub's public download totals of the app and the mods.
 
-These are totals. We don't see who opened the app, which mods you have or how you play, and the app sends us nothing. As with any download, GitHub sees your IP address.
+We save only these totals. We don't save or log IP addresses, and the app doesn't send who you are, which mods you have or how you play. As with any website, Cloudflare and GitHub see your IP address when they answer. Cloudflare works out the country from it.
+
+If our service doesn't answer, the app gets the list straight from GitHub.
 
 ## Where things are
 
@@ -71,7 +74,7 @@ Players' copies can only see releases while this repo is public.
 
 The **Version list** workflow renews it every hour, and after each release of the manager. After a mod's release, run it from the Actions tab, or players who open the app get the mod's update up to an hour or so later. GitHub stops the hourly runs when this repo has had no activity for 60 days.
 
-An outdated list is renamed instead of deleted, because its download count goes with it. All counts on that release together are the number of openings.
+An outdated list is renamed instead of deleted, because its download count goes with it. All counts on that release together are a second measure of how often the app is opened, without countries.
 
 ## Simulations
 

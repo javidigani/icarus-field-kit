@@ -5,8 +5,12 @@ use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, io::Read, path::PathBuf, time::Duration};
 
 const MAX_ZIP: u64 = 200 * 1024 * 1024;
-/// Made by tools/version_list.py. GitHub's download count of this file says how often the app was opened.
-const VERSION_LIST: &str = "https://github.com/javidigani/icarus-field-kit/releases/download/version-list/versions.json";
+/// The list that tools/version_list.py makes. The first address counts openings by country and sends the
+/// app on to the second, which is used directly if the first doesn't answer.
+const VERSION_LIST: [&str; 2] = [
+    "https://icarus-field-kit-stats.javidigani.workers.dev/versions.json",
+    "https://github.com/javidigani/icarus-field-kit/releases/download/version-list/versions.json",
+];
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Release {
@@ -104,11 +108,13 @@ impl Source {
     /// The releases of the app and every mod in one file, so that opening the app takes one request
     /// instead of one per repo. None: ask for each repo instead.
     pub fn version_list(&self) -> Option<VersionList> {
-        let json = match self {
-            Source::GitHub => agent().get(VERSION_LIST).call().ok()?.body_mut().read_to_string().ok()?,
-            Source::Folder(dir) => std::fs::read_to_string(dir.join("versions.json")).ok()?,
-        };
-        serde_json::from_str(&json).ok()
+        match self {
+            Source::GitHub => VERSION_LIST.iter().find_map(|url| {
+                let mut answer = agent().get(*url).config().timeout_global(Some(Duration::from_secs(15))).build().call().ok()?;
+                serde_json::from_str(&answer.body_mut().read_to_string().ok()?).ok()
+            }),
+            Source::Folder(dir) => serde_json::from_str(&std::fs::read_to_string(dir.join("versions.json")).ok()?).ok(),
+        }
     }
 
     pub fn list(&self, repo: &str, names: &[&str], ending: &str) -> Result<Vec<Release>> {
