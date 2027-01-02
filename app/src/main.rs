@@ -121,7 +121,7 @@ fn main() {
                     Manager::new(&home, Source::GitHub)
                 }
             };
-            app.manage(Shared { manager: Arc::new(Mutex::new(manager)), updated });
+            app.manage(Shared { manager: Arc::new(Mutex::new(manager.after_update(updated))), updated });
             window.build()?; // after the manager is there, because the window asks for it at once
             clean_up(app.package_info().name.clone());
             Ok(())

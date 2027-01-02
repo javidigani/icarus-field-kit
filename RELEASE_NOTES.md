@@ -1,4 +1,4 @@
-# 1.6.0
+# 1.6.1
 
-- The Icarus Vanilla+ Mod Manager is now called **Icarus Field Kit**. The mods are the same, and your settings came along.
-- Each mod moves to its new name with its next update, together with your labels, lists and settings.
+- Opening the app many times in an hour no longer makes the check for updates fail.
+- We now count how often the app is opened, to see if it is being used. It is only a total on GitHub, with nothing about you or your mods.

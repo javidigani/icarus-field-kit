@@ -1,0 +1,19 @@
+# Renews the list that the app reads when it opens. See "The list of newest versions" in the README.
+name: Version list
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 * * * *"
+concurrency:
+  group: version-list
+permissions:
+  contents: write
+jobs:
+  renew:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/version_list.py

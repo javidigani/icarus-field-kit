@@ -292,7 +292,7 @@ fn updates_itself() {
     let (exe, dll) = (dir.join("Renamed by the player.exe"), dir.join("WebView2Loader.dll"));
     fs::write(&exe, "old").unwrap();
     fs::write(&dll, "old dll").unwrap();
-    let m = w.manager();
+    let mut m = w.manager();
     assert_eq!(m.update_self(&exe, None), Ok(None), "no release");
     own_release(&w, "v0.0.1", zip(&[("App.exe", "older")]));
     assert_eq!(m.update_self(&exe, None), Ok(None), "never goes to an older version by itself");
@@ -735,4 +735,36 @@ fn tries_the_setup_file_once() {
 fn finds_releases_through_a_repo_s_old_name() {
     let found = Source::GitHub.list("icarus-minimap", &["IcarusVanillaPlus_Minimap"], ".zip").unwrap();
     assert!(found.iter().any(|r| r.version == "1.2.0"));
+}
+
+#[test]
+fn opening_uses_the_version_list_once() {
+    let w = World::new();
+    let folder = "IcarusFieldKit_BoxSorting";
+    let box_repo = w.root.join("releases/icarus-field-kit-box-sorting.json");
+    let listed = |v: &str| serde_json::json!({
+        "icarus-field-kit-box-sorting": [{ "tag_name": format!("v{v}"), "assets": [{ "name": format!("{folder}-v{v}.zip"), "browser_download_url": "x", "digest": "sha256:00" }] }],
+        "icarus-field-kit": [{ "tag_name": "v99.0.0", "assets": [{ "name": "IcarusFieldKit-v99.0.0.zip", "browser_download_url": "x", "digest": "sha256:00" }] }],
+    }).to_string();
+    fs::write(w.root.join("releases/versions.json"), listed("7.0.0")).unwrap();
+    fs::write(&box_repo, "[]").unwrap();
+    let start = || {
+        let mut m = Manager::new(&w.root.join("home"), Source::Folder(w.root.join("releases"))).with_running(|| Ok(false));
+        m.choose(&w.root.join("Icarus")).unwrap();
+        m
+    };
+    let mut m = start();
+    m.check().unwrap();
+    assert_eq!(the_box(&m).newest.as_deref(), Some("7.0.0"));
+    assert_eq!(m.view().own_newest.as_deref(), Some("99.0.0"));
+    // "Check for updates" asks the repos themselves.
+    m.check().unwrap();
+    assert_eq!((the_box(&m).newest, m.view().own_newest.as_deref()), (None, Some(env!("CARGO_PKG_VERSION"))));
+    // So does a start that ends an update: that opening was counted already.
+    let mut m = start().after_update(true);
+    m.check().unwrap();
+    assert_eq!(the_box(&m).newest, None);
+    // A list that can't be read is no problem.
+    fs::write(w.root.join("releases/versions.json"), "no answer").unwrap();
+    start().check().unwrap();
 }
