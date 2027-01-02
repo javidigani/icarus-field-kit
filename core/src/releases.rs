@@ -2,9 +2,15 @@
 use crate::{catalog::OWNER, why, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{io::Read, path::PathBuf, time::Duration};
+use std::{collections::BTreeMap, io::Read, path::PathBuf, time::Duration};
 
 const MAX_ZIP: u64 = 200 * 1024 * 1024;
+/// The list that tools/version_list.py makes. The first address counts openings by country and sends the
+/// app on to the second, which is used directly if the first doesn't answer.
+const VERSION_LIST: [&str; 2] = [
+    "https://icarus-field-kit-stats.javidigani.workers.dev/versions.json",
+    "https://github.com/javidigani/icarus-field-kit/releases/download/version-list/versions.json",
+];
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Release {
@@ -24,8 +30,11 @@ pub enum Source {
     Folder(PathBuf),
 }
 
-#[derive(Deserialize)]
-struct RawRelease {
+/// The releases of several repos, by repo name.
+pub type VersionList = BTreeMap<String, Vec<RawRelease>>;
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct RawRelease {
     tag_name: String,
     #[serde(default)] draft: bool,
     #[serde(default)] prerelease: bool,
@@ -34,7 +43,7 @@ struct RawRelease {
     #[serde(default)] assets: Vec<RawAsset>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 struct RawAsset {
     name: String,
     browser_download_url: String,
@@ -49,26 +58,30 @@ pub fn version(text: &str) -> Option<semver::Version> {
 /// until it becomes one of the standard mods.
 pub fn is_test(version: &semver::Version) -> bool { !version.pre.is_empty() || version.major == 0 }
 
-/// Usable releases, newest version first: those with a file that starts with one of the names, the first
-/// name before the others, and has this ending. A release without a checksum is left out.
 pub fn parse(json: &str, names: &[&str], ending: &str) -> Result<Vec<Release>> {
     let raw: Vec<RawRelease> = serde_json::from_str(json).map_err(why("GitHub sent an answer that can't be read"))?;
-    let mut found: Vec<(semver::Version, Release)> = raw.into_iter().filter(|r| !r.draft).filter_map(|r| {
+    Ok(usable(&raw, names, ending))
+}
+
+/// Usable releases, newest version first: those with a file that starts with one of the names, the first
+/// name before the others, and has this ending. A release without a checksum is left out.
+pub fn usable(raw: &[RawRelease], names: &[&str], ending: &str) -> Vec<Release> {
+    let mut found: Vec<(semver::Version, Release)> = raw.iter().filter(|r| !r.draft).filter_map(|r| {
         let version = version(&r.tag_name)?;
         let asset = names.iter().find_map(|name| r.assets.iter()
             .find(|a| a.name.starts_with(name) && a.name.to_lowercase().ends_with(ending)))?;
         let sha256 = asset.digest.as_ref()?.strip_prefix("sha256:")?.to_lowercase();
         Some((version.clone(), Release {
             version: version.to_string(),
-            date: r.published_at.unwrap_or_default().chars().take(10).collect(),
-            notes: r.body.unwrap_or_default(),
+            date: r.published_at.as_deref().unwrap_or_default().chars().take(10).collect(),
+            notes: r.body.clone().unwrap_or_default(),
             prerelease: r.prerelease || is_test(&version),
             url: asset.browser_download_url.clone(),
             sha256,
         }))
     }).collect();
     found.sort_by(|a, b| b.0.cmp(&a.0));
-    Ok(found.into_iter().map(|(_, r)| r).collect())
+    found.into_iter().map(|(_, r)| r).collect()
 }
 
 fn agent() -> ureq::Agent {
@@ -92,6 +105,18 @@ fn github_error(e: ureq::Error) -> String {
 }
 
 impl Source {
+    /// The releases of the app and every mod in one file, so that opening the app takes one request
+    /// instead of one per repo. None: ask for each repo instead.
+    pub fn version_list(&self) -> Option<VersionList> {
+        match self {
+            Source::GitHub => VERSION_LIST.iter().find_map(|url| {
+                let mut answer = agent().get(*url).config().timeout_global(Some(Duration::from_secs(15))).build().call().ok()?;
+                serde_json::from_str(&answer.body_mut().read_to_string().ok()?).ok()
+            }),
+            Source::Folder(dir) => serde_json::from_str(&std::fs::read_to_string(dir.join("versions.json")).ok()?).ok(),
+        }
+    }
+
     pub fn list(&self, repo: &str, names: &[&str], ending: &str) -> Result<Vec<Release>> {
         let json = match self {
             Source::GitHub => match agent()

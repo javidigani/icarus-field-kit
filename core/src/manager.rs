@@ -2,7 +2,7 @@
 use crate::{
     catalog::{self, ModInfo},
     game, own, install::{self, now, Place},
-    releases::{is_test, version, Release, Source},
+    releases::{is_test, usable, version, Release, Source, VersionList},
     switch, why, Result,
 };
 use serde::{Deserialize, Serialize};
@@ -115,6 +115,10 @@ pub struct Manager {
     running: fn() -> Result<bool>,
     own_checked: bool,
     is_new: bool,
+    /// The version list was asked for. That happens once each time the app is opened.
+    opened: bool,
+    /// The version list, until the first check has used it. Later checks ask for each repo.
+    listed: Option<VersionList>,
 }
 
 const EXPERIMENTS: (&str, &str) = ("Experiments", "New mods we are still trying out. They only show together with test versions, and only update when you press Update.");
@@ -154,7 +158,7 @@ impl Manager {
     pub fn new(home: &Path, source: Source) -> Self {
         let file = home.join("settings.json");
         let saved = fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        let mut me = Self { file, source, saved, running: game::running, own_checked: false, is_new: false };
+        let mut me = Self { file, source, saved, running: game::running, own_checked: false, is_new: false, opened: false, listed: None };
         // Versions before 1.2.0 didn't keep `seen`, but those players know the manager already.
         me.is_new = me.saved.seen.is_none() && me.saved.icarus.is_none();
         // Versions before 1.6.0 knew the mods under their earlier names.
@@ -174,6 +178,20 @@ impl Manager {
     }
 
     pub fn with_running(mut self, running: fn() -> Result<bool>) -> Self { self.running = running; self }
+
+    /// This start is the end of an update, so the opening was counted already.
+    pub fn after_update(mut self, updated: bool) -> Self { self.opened = updated; self }
+
+    fn open_list(&mut self) {
+        if !std::mem::replace(&mut self.opened, true) { self.listed = self.source.version_list(); }
+    }
+
+    fn list(&self, repo: &str, names: &[&str], ending: &str) -> Result<Vec<Release>> {
+        match self.listed.as_ref().and_then(|l| l.get(repo)) {
+            Some(releases) => Ok(usable(releases, names, ending)),
+            None => self.source.list(repo, names, ending),
+        }
+    }
 
     fn is_test(&self) -> bool { matches!(self.source, Source::Folder(_)) }
 
@@ -214,7 +232,8 @@ impl Manager {
 
     /// Replaces the manager with its newest published release, if that is newer, or with the version
     /// that the player picked. `exe` is the running program. Returns the new version, which runs once the program is started again.
-    pub fn update_self(&self, exe: &Path, wanted: Option<&str>) -> Result<Option<String>> {
+    pub fn update_self(&mut self, exe: &Path, wanted: Option<&str>) -> Result<Option<String>> {
+        self.open_list();
         // No answer from GitHub is not worth a warning here: checking the mods will tell.
         let Ok(releases) = self.list_own(".zip") else { return Ok(None) };
         let release = match wanted {
@@ -228,7 +247,7 @@ impl Manager {
     }
 
     fn list_own(&self, ending: &str) -> Result<Vec<Release>> {
-        self.source.list(catalog::OWN_REPO, &[catalog::OWN_ZIP, catalog::OLD_OWN_ZIP], ending)
+        self.list(catalog::OWN_REPO, &[catalog::OWN_ZIP, catalog::OLD_OWN_ZIP], ending)
     }
 
     /// For a copy that was installed under the manager's earlier name: downloads this version's setup
@@ -349,10 +368,17 @@ impl Manager {
     /// Asks GitHub for each mod's releases. A mod without any is a normal answer. When GitHub can't
     /// be asked, that is so for every mod: the last known releases and the last time stay.
     pub fn check(&mut self) -> Result<()> {
+        self.open_list();
+        let result = self.check_all();
+        self.listed = None;
+        result
+    }
+
+    fn check_all(&mut self) -> Result<()> {
         self.own_checked = false;
         let failed = |e| format!("Could not check for updates. {e}");
         for info in catalog::MODS {
-            let releases = self.source.list(info.repo, &info.names(), ".zip").map_err(failed)?;
+            let releases = self.list(info.repo, &info.names(), ".zip").map_err(failed)?;
             self.saved.checked.insert(info.folder.into(), Checked { releases });
         }
         let own = self.list_own(".zip").map_err(failed)?;

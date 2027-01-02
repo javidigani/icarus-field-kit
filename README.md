@@ -20,7 +20,7 @@ If you had the version from the zip, run the setup file and then delete the fold
 - Updates itself whenever it opens, from this repo's newest release. If a new version comes out while it is open, a button restarts it to update.
 - Groups the mods that work well together.
 - Installs UE4SS 4.0.0 if no mod loader is there.
-- Checks each mod's GitHub releases when it opens, and when you press **Check for updates**.
+- Checks for updates of the mods when it opens, and when you press **Check for updates**.
 - Shows what each mod does in a simulation you can try before you turn it on. It works offline.
 - Turns single mods on and off. The first time you turn one on, it is installed. This also works while Icarus runs. Restart the game after making changes.
 - Updates mods by itself or by hand, for all mods or per mod. By itself means whenever the manager opens, checks for updates or starts the game, while Icarus is closed. Copies you installed by hand are updated too, and kept as a backup.
@@ -30,6 +30,15 @@ If you had the version from the zip, run the setup file and then delete the fold
 - Shows the release notes of each mod and of the manager.
 
 It updates mods and changes versions only while Icarus is closed. It only changes our mods' folders, their saved files and their lines in `mods.txt`. It leaves other mods and an existing UE4SS alone.
+
+## What we count
+
+- **Openings by country.** When the app opens, it gets [the list of newest versions](https://github.com/javidigani/icarus-field-kit/releases/tag/version-list) through a small service of ours on Cloudflare. That adds one to the day's total for the country the request came from, such as "January 2, Germany, 14".
+- **Downloads.** A few times a day, we save GitHub's public download totals of the app and the mods.
+
+We save only these totals. We don't save or log IP addresses, and the app doesn't send who you are, which mods you have or how you play. As with any website, Cloudflare and GitHub see your IP address when they answer. Cloudflare works out the country from it.
+
+If our service doesn't answer, the app gets the list straight from GitHub.
 
 ## Where things are
 
@@ -58,6 +67,14 @@ GitHub adds the SHA-256 checksum itself. A download that doesn't match it is not
 To let testers try a version first, press **Run workflow** with **Test version** ticked, on any branch. It publishes a pre-release such as `1.5.0-test.1`, which testers with **Show test versions** on install from the manager's release notes.
 
 Players' copies can only see releases while this repo is public.
+
+## The list of newest versions
+
+`versions.json`, on the release `version-list`, holds the releases of the app and every mod, so opening the app takes one request instead of one per repo. GitHub allows only 60 of those an hour. Without the list, and for **Check for updates**, the app asks each repo.
+
+The **Version list** workflow renews it every hour, and after each release of the manager. After a mod's release, run it from the Actions tab, or players who open the app get the mod's update up to an hour or so later. GitHub stops the hourly runs when this repo has had no activity for 60 days.
+
+An outdated list is renamed instead of deleted, because its download count goes with it. All counts on that release together are a second measure of how often the app is opened, without countries.
 
 ## Simulations
 
