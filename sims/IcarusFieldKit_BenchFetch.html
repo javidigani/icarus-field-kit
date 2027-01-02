@@ -105,6 +105,12 @@ const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 let s=start(), busy=false, note='', noteTimer=0, run=0;
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 
+// What the tile shows as yours: with the mod on, the boxes count too. way: what is flying over right now.
+const way={};
+function total(g){
+  const mine=s.queue.some(j=>j.recipe===s.recipe);
+  return s.on?Math.max(g.have,(mine?g.have:g.free)+g.near+(way[g.k]||0)):g.have;
+}
 // What queued crafts still hold. The tiles count it, but it can't be used again.
 const held=k=>s.queue.reduce((n,j)=>n+(RECIPES[j.recipe].need[k]||0)*j.left,0);
 function look(){
@@ -135,7 +141,7 @@ function draw(){
   $('tiles').className='tiles'+(v.list.length>3?' many':'');
   $('tiles').innerHTML=v.list.map(g=>{
     const c=s.on&&g.missing&&g.near>=g.missing?'purple':g.have>=g.need?'green':'red';
-    return tile(g.k,c,`${g.have}/${g.need}`).replace('<div ',`<div id="t-${g.k}" role="img" aria-label="${g.name}, ${g.have} of ${g.need}" `);
+    return tile(g.k,c,`${total(g)}/${g.need}`).replace('<div ',`<div id="t-${g.k}" role="img" aria-label="${g.name}, ${total(g)} of ${g.need}" `);
   }).join('');
   $('craft').disabled=busy||!(v.possible||v.ready);
   $('lines').innerHTML=v.list.map(g=>`<li class="${g.near<g.missing?'short':''}">${g.name}: ${g.missing?'need '+g.missing:'have enough'}, ${g.near} nearby</li>`).join('');
@@ -176,9 +182,9 @@ async function craft(){
     await Promise.all(v.lacking.map(async(g,i)=>{
       if(!calm) await wait(i*180); if(mine!==run) return;
       const box=$('b-'+g.k).closest('.item'); box.classList.add('lit');
-      s.near[g.k]-=g.missing; draw();
+      s.near[g.k]-=g.missing; way[g.k]=g.missing; draw();
       await (calm?wait(400):fly(g.k,g.missing)); box.classList.remove('lit');
-      if(mine!==run) return;
+      way[g.k]=0; if(mine!==run) return;
       s.own[g.k]=(s.own[g.k]||0)+g.missing; moved+=g.missing; draw();
     }));
     if(mine!==run) return;
